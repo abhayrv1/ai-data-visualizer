@@ -1,0 +1,19 @@
+# Secrets — anywhere in the repo (server/.gitignore also covers these)
+.env
+.env.*
+!.env.example
+
+# Dependencies & build output
+node_modules/
+dist/
+
+# Logs
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+
+# Claude Code per-user settings
+.claude/settings.local.json
