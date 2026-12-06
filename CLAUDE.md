@@ -37,7 +37,7 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - [x] Load sample DB (Pagila) into `ai_visualizer` — 15 tables (payment partitioned by month), 8 views, 36 FKs. Omitted: `film_embedding` (needs pgvector, not installed) and Pagila's `GRANT ALL ON SCHEMA public TO PUBLIC`
   - [x] Read-only role `ai_readonly` created (`server/db/setup/readonly-role.sql`): SELECT-only grants, `default_transaction_read_only=on`, `statement_timeout=5s`. `.env`: `DATABASE_URL` → `ai_readonly`, superuser URL kept as `DATABASE_ADMIN_URL` (setup scripts only, never used by the app)
   - [x] `connection.ts`: `statement_timeout` 5s + `query_timeout` 6s, `application_name`, `assertReadOnlyConnection()` (server refuses to start as superuser / non-read-only role), idempotent `closePool()`; `index.ts` graceful SIGINT/SIGTERM shutdown
-  - [x] `git init` (branch `main`, root `.gitignore`), pushed to github.com/ar2727065-bit/ai-data-visualizer (public)
+  - [x] `git init` (branch `main`, root `.gitignore`), pushed to github.com/abhayrv1/ai-data-visualizer (public; formerly ar2727065-bit)
 - [x] **Phase 1 – Schema introspection:**
   - Reads **`pg_catalog`, not `information_schema`** — information_schema hides PK/FK constraints from a SELECT-only role (it returned 0). Visibility = `has_table_privilege` / `has_column_privilege(..., 'SELECT')`.
   - `database/schema-types.ts` — `DatabaseSchema { schemaName, introspectedAt, tables: Record<name, TableInfo>, relationships[] }`; columns carry `dataType`, `category` (number/text/datetime/boolean/other), `nullable`, `isPrimaryKey`, `enumValues`.
@@ -46,7 +46,13 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - `GET /api/schema` (`?refresh=1` to re-introspect) via `routes/schemaRoutes.ts` + `controllers/schemaController.ts`.
   - Pagila result: 23 relations (15 tables, 7 views, 1 materialized view), 135 columns, 21 relationships.
   - Note: Pagila exposes `staff.password` / `staff.picture`; hide sensitive columns with column-level REVOKE on `ai_readonly` (introspection respects it).
-- [ ] **Phase 2 – Intent JSON design:** Zod schema in `query-engine/schema.ts`. Start with `{ table, select[{column, aggregate?, alias?}], filters[{column, op, value}], groupBy[], orderBy[{column, direction}], limit, dateBucket? }`. Write 10 example question → JSON pairs as test cases. No joins yet.
+- [x] **Phase 2 – Intent JSON design:**
+  - `query-engine/schema.ts` — `QueryIntent = { table, select[{column|"*", aggregate?, bucket?, alias?}], filters[], groupBy[{column, bucket?}], orderBy[{field, direction}], limit? }`. Single table, filters ANDed, no HAVING.
+  - Changed from the original sketch: date bucketing is **per item** (`bucket` on select/groupBy) instead of a top-level `dateBucket` — explicit, and allows a raw date and a bucketed date in one query. `orderBy` uses `field` = output name (alias or column).
+  - Aggregates: count, count_distinct, sum, avg, min, max. Ops: eq, neq, gt, gte, lt, lte, is_null, is_not_null. Buckets: day/week/month/quarter/year. `MAX_LIMIT` 1000.
+  - All objects are `strictObject` (unknown keys like `joins`/`sql` rejected). Table/column names: any string ≤63 chars (whitelisted in Phase 3); aliases: `^[A-Za-z_][A-Za-z0-9_]*$` (can't be whitelisted).
+  - `superRefine` rules: `*` only with count; no bucket on aggregates; with aggregates every plain select item must be in groupBy with the same bucket; unique output names (`outputName()` — compiler must use the same naming rule).
+  - `query-engine/examples.ts` — 10 Pagila question → intent pairs (checked against live schema) + 12 invalid intents. `schema.test.ts` — 33 Vitest tests (`npm test`), incl. `z.toJSONSchema` export for Gemini.
 - [ ] **Phase 3 – SQL engine:** validate identifiers against schema, whitelist + quote identifiers, build clauses, values as `$1..$n` only, enforce max LIMIT (e.g. 1000) and `statement_timeout`. Unit tests with Vitest.
 - [ ] **Phase 4 – LLM integration:** schema-to-compact-text, prompt with format + few-shot examples, Gemini structured output, `safeParse` + one retry feeding errors back, `POST /api/query` returns `{ intent, sql, rows, columns }`.
 - [ ] **Phase 5 – Joins & advanced:** FK graph + BFS for join paths, cross-table columns, `date_trunc` bucketing, HAVING, IN / BETWEEN / ILIKE.
@@ -55,7 +61,7 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
 - [ ] **Phase 8 – PDF export:** html2canvas + jsPDF (simple) or Puppeteer server-side (better quality). Include question, chart, SQL, data table.
 - [ ] **Phase 9 – Eval & polish:** 50–100 question benchmark with expected results + accuracy script, clarification responses for ambiguous questions, README with architecture diagram + demo GIF + accuracy number, deploy (Vercel / Render or Railway / Neon).
 
-**Current phase:** Phase 2
+**Current phase:** Phase 3
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.
