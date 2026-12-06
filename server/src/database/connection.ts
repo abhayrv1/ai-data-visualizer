@@ -1,4 +1,49 @@
-import { Pool } from "pg";
+import { Pool, types } from "pg";
+
+/*
+ * ---------- How Postgres values become JavaScript values ----------
+ *
+ * node-pg's defaults are wrong for a charting app:
+ *  - DATE '2022-01-23' becomes a JS Date at *local* midnight, which serializes
+ *    to JSON as "2022-01-22T18:30:00.000Z" in India — the day shifts.
+ *  - BIGINT (every COUNT) and NUMERIC (every SUM/AVG of money) come back as
+ *    strings ("709", "3033.92"), because JS numbers can't hold all their values
+ *    exactly. Charts need numbers.
+ *
+ * These parsers are global for the pg module (all pools).
+ */
+const PG_OID = {
+  INT8: 20,
+  NUMERIC: 1700,
+  DATE: 1082,
+  TIMESTAMP: 1114
+} as const;
+
+// Calendar dates and zone-less timestamps stay as the exact text Postgres sent
+// ("2022-01-23", "2022-01-23 10:00:00"). There is no time zone to convert, so
+// we must not invent one.
+types.setTypeParser(PG_OID.DATE, (value) => value);
+types.setTypeParser(PG_OID.TIMESTAMP, (value) => value);
+
+// COUNT results: a number when it fits exactly, otherwise keep the string.
+types.setTypeParser(PG_OID.INT8, (value) => {
+  const n = Number(value);
+  return Number.isSafeInteger(n) ? n : value;
+});
+
+// NUMERIC (money, averages) → JS number. Loses precision beyond ~15 significant
+// digits; acceptable for charts, not for accounting.
+types.setTypeParser(PG_OID.NUMERIC, (value) => Number(value));
+
+// TIMESTAMPTZ keeps the default (JS Date = an exact instant; JSON prints it in UTC).
+
+/**
+ * Every session runs in UTC, so date_trunc('month', ts) means "the UTC month",
+ * whatever time zone the Postgres server or the developer's laptop uses.
+ * Without this, a server in Asia/Calcutta groups by Indian months and January's
+ * bucket comes out as "2021-12-31T18:30:00Z".
+ */
+export const SESSION_TIME_ZONE = "UTC";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -24,7 +69,9 @@ export const pool = new Pool({
   statement_timeout: STATEMENT_TIMEOUT_MS,
   query_timeout: QUERY_TIMEOUT_MS,
   // Shows up in pg_stat_activity, so our sessions are easy to find and kill.
-  application_name: "ai-data-visualizer"
+  application_name: "ai-data-visualizer",
+  // Startup parameter: applies to every connection before any query runs.
+  options: `-c TimeZone=${SESSION_TIME_ZONE}`
 });
 
 // Without this listener, an error on an idle client (e.g. Postgres restarts)

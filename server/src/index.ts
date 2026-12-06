@@ -10,6 +10,7 @@ import {
 } from "./database/connection";
 import { getSchema } from "./database/schema-cache";
 import { schemaRouter } from "./routes/schemaRoutes";
+import { queryRouter } from "./routes/queryRoutes";
 
 const app = express();
 
@@ -58,6 +59,9 @@ app.get("/api/database/health", async (_req, res) => {
 
 // Database schema (tables, columns, keys, relationships)
 app.use("/api/schema", schemaRouter);
+
+// Run queries (Phase 3: intent JSON directly; Phase 4: natural-language questions)
+app.use("/api/query", queryRouter);
 
 // Start server: verify the DB connection is safe *before* accepting requests.
 async function start() {

@@ -53,7 +53,14 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - All objects are `strictObject` (unknown keys like `joins`/`sql` rejected). Table/column names: any string ≤63 chars (whitelisted in Phase 3); aliases: `^[A-Za-z_][A-Za-z0-9_]*$` (can't be whitelisted).
   - `superRefine` rules: `*` only with count; no bucket on aggregates; with aggregates every plain select item must be in groupBy with the same bucket; unique output names (`outputName()` — compiler must use the same naming rule).
   - `query-engine/examples.ts` — 10 Pagila question → intent pairs (checked against live schema) + 12 invalid intents. `schema.test.ts` — 33 Vitest tests (`npm test`), incl. `z.toJSONSchema` export for Gemini.
-- [ ] **Phase 3 – SQL engine:** validate identifiers against schema, whitelist + quote identifiers, build clauses, values as `$1..$n` only, enforce max LIMIT (e.g. 1000) and `statement_timeout`. Unit tests with Vitest.
+- [x] **Phase 3 – SQL engine:**
+  - `query-engine/validator.ts` — `validateIntent(intent, schema)` returns ALL issues: table/columns must exist (`Object.hasOwn`, case-sensitive) with "Did you mean" (Levenshtein); bucket only on datetime; sum/avg only number; min/max number/text/datetime; no group by `other`; filter values must fit column (number/boolean/ISO date/enum value list); boolean only eq/neq; `other` only null checks; orderBy must be an output name (or, non-aggregated, a table column).
+  - `query-engine/quote.ts` — `quoteIdent` (double embedded `"`, reject NUL), `quoteQualified`.
+  - `query-engine/compiler.ts` — `compileIntent()` → `{ text, values, columns, limit }`. Values (filters + LIMIT) only as `$n`; identifiers whitelisted + quoted; keywords only from fixed lookup tables. Every select item gets `AS "outputName"`. Buckets: `date_trunc('<unit>', col)::date` with the unit as a whitelisted literal (params would make SELECT/GROUP BY expressions differ). GROUP BY repeats the exact expression. `NULLS LAST` on every ORDER BY. LIMIT always present, default/cap 1000. `columns` metadata (name, category, source, aggregate, bucket) for chart selection.
+  - `query-engine/errors.ts` — `IntentValidationError { stage: "shape" | "schema", issues[] }` (issues are LLM-retry friendly).
+  - `services/queryService.ts` `runIntent()` (Zod → schema → compile → execute) + `POST /api/query/intent` (400 shape / 422 schema / 504 timeout / 500 generic, no DB internals leaked).
+  - **Time & types fix (`connection.ts`):** every session `TimeZone=UTC` (server default was Asia/Calcutta → January bucket came out as `2021-12-31T18:30Z`); DATE and TIMESTAMP parsed as raw strings; INT8 → number when safe; NUMERIC → number (precision loss > ~15 digits, OK for charts). TIMESTAMPTZ stays a JS Date (exact instant).
+  - Tests: 90 total — quote, validator, compiler (exact SQL), schema; `engine.integration.test.ts` runs all 10 examples on live Pagila (skipped without `DATABASE_URL`). Fixture: `query-engine/__fixtures__/pagila-schema.json`.
 - [ ] **Phase 4 – LLM integration:** schema-to-compact-text, prompt with format + few-shot examples, Gemini structured output, `safeParse` + one retry feeding errors back, `POST /api/query` returns `{ intent, sql, rows, columns }`.
 - [ ] **Phase 5 – Joins & advanced:** FK graph + BFS for join paths, cross-table columns, `date_trunc` bucketing, HAVING, IN / BETWEEN / ILIKE.
 - [ ] **Phase 6 – Frontend:** question box, results area, "show SQL" toggle, chart auto-selection (time+number → line, category+number → bar, few categories → pie, number+number → scatter, else table) with user override, loading/error states, history.
@@ -61,7 +68,7 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
 - [ ] **Phase 8 – PDF export:** html2canvas + jsPDF (simple) or Puppeteer server-side (better quality). Include question, chart, SQL, data table.
 - [ ] **Phase 9 – Eval & polish:** 50–100 question benchmark with expected results + accuracy script, clarification responses for ambiguous questions, README with architecture diagram + demo GIF + accuracy number, deploy (Vercel / Render or Railway / Neon).
 
-**Current phase:** Phase 3
+**Current phase:** Phase 4
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.
