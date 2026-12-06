@@ -31,6 +31,8 @@ export class UnanswerableQuestionError extends Error {
 
 export interface AttemptLog {
   attempt: number;
+  /** Model that produced this answer (can differ between attempts after a fallback). */
+  model: string;
   ok: boolean;
   issues?: IntentIssue[];
 }
@@ -58,15 +60,15 @@ export async function questionToIntent(
   let last: Extract<CheckResult, { ok: false }> | null = null;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const raw = await llm.generateJson({ system, messages, jsonSchema });
+    const { text: raw, model } = await llm.generateJson({ system, messages, jsonSchema });
     const result = checkResponse(raw, schema); // throws UnanswerableQuestionError
 
     if (result.ok) {
-      attempts.push({ attempt, ok: true });
-      return { intent: result.intent, attempts, model: llm.model };
+      attempts.push({ attempt, model, ok: true });
+      return { intent: result.intent, attempts, model };
     }
 
-    attempts.push({ attempt, ok: false, issues: result.issues });
+    attempts.push({ attempt, model, ok: false, issues: result.issues });
     last = result;
     // Conversation continues: the model sees its own answer and what was wrong with it.
     messages.push({ role: "model", text: raw }, { role: "user", text: buildRetryMessage(result.issues) });

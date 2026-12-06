@@ -2,22 +2,21 @@ import { describe, expect, it } from "vitest";
 import type { DatabaseSchema } from "../database/schema-types";
 import fixture from "../query-engine/__fixtures__/pagila-schema.json";
 import { IntentValidationError } from "../query-engine/errors";
-import type { LlmClient, LlmRequest } from "./llmClient";
+import type { LlmClient, LlmReply, LlmRequest } from "./llmClient";
 import { MAX_ATTEMPTS, questionToIntent, UnanswerableQuestionError } from "./questionToIntent";
 
 const schema = fixture as DatabaseSchema;
 
 /** Fake LLM: returns scripted replies in order and records every request. */
 class FakeLlm implements LlmClient {
-  readonly model = "fake-model";
   readonly requests: LlmRequest[] = [];
   constructor(private readonly replies: string[]) {}
-  async generateJson(request: LlmRequest): Promise<string> {
+  async generateJson(request: LlmRequest): Promise<LlmReply> {
     // copy: the pipeline keeps appending to the same messages array
     this.requests.push({ ...request, messages: [...request.messages] });
     const reply = this.replies.shift();
     if (reply === undefined) throw new Error("FakeLlm ran out of replies");
-    return reply;
+    return { text: reply, model: "fake-model" };
   }
 }
 
@@ -36,7 +35,8 @@ describe("questionToIntent", () => {
     const result = await questionToIntent("How many films per rating?", schema, llm);
 
     expect(result.intent.table).toBe("film");
-    expect(result.attempts).toEqual([{ attempt: 1, ok: true }]);
+    expect(result.attempts).toEqual([{ attempt: 1, model: "fake-model", ok: true }]);
+    expect(result.model).toBe("fake-model");
     expect(llm.requests).toHaveLength(1);
 
     const req = llm.requests[0];

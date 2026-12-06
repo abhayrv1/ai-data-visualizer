@@ -82,6 +82,9 @@ const RELATIONS_SQL = `
    WHERE n.nspname = $1
      AND c.relkind IN ('r', 'p', 'v', 'm')
      AND NOT c.relispartition
+     -- A materialized view created WITH NO DATA (never refreshed) errors on SELECT;
+     -- don't offer it to the LLM.
+     AND (c.relkind <> 'm' OR c.relispopulated)
      AND has_table_privilege(c.oid, 'SELECT')
    ORDER BY c.relname`;
 
