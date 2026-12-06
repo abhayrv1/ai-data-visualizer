@@ -1,38 +1,90 @@
 import type { Request, Response } from "express";
 import { DatabaseError } from "pg";
+import { z } from "zod";
+import { LlmNotConfiguredError, LlmRequestError } from "../ai/llmClient";
+import { UnanswerableQuestionError } from "../ai/questionToIntent";
 import { IntentValidationError } from "../query-engine/errors";
-import { runIntent } from "../services/queryService";
+import { answerQuestion, runIntent } from "../services/queryService";
+
+const QuestionBody = z.strictObject({
+  question: z.string().trim().min(3, "Question is too short").max(500, "Question is too long (max 500 characters)")
+});
+
+/**
+ * POST /api/query   body: { "question": "Total revenue per month?" }
+ * English question → LLM → intent → SQL → rows.
+ */
+export async function askQuestionHandler(req: Request, res: Response) {
+  const body = QuestionBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({
+      success: false,
+      message: "Body must be { \"question\": string } (3–500 characters)",
+      issues: IntentValidationError.fromZod(body.error).issues
+    });
+    return;
+  }
+
+  try {
+    const result = await answerQuestion(body.data.question);
+    res.json({ success: true, ...result });
+  } catch (error) {
+    sendQueryError(res, error);
+  }
+}
 
 /**
  * POST /api/query/intent   body: a QueryIntent JSON
  *
  * Runs an intent directly, without the LLM. Useful for testing the engine and for
- * the frontend while Phase 4 isn't done. Safe to expose: the intent goes through the
- * same validation, whitelist and read-only connection as LLM-generated ones.
+ * the frontend. Safe to expose: the intent goes through the same validation,
+ * whitelist and read-only connection as LLM-generated ones.
  */
 export async function runIntentHandler(req: Request, res: Response) {
   try {
     const result = await runIntent(req.body);
     res.json({ success: true, ...result });
   } catch (error) {
-    if (error instanceof IntentValidationError) {
-      res.status(error.stage === "shape" ? 400 : 422).json({
-        success: false,
-        message: "Invalid query intent",
-        stage: error.stage,
-        issues: error.issues
-      });
-      return;
-    }
-
-    if (error instanceof DatabaseError && error.code === "57014") {
-      // statement_timeout fired
-      res.status(504).json({ success: false, message: "The query took too long and was cancelled" });
-      return;
-    }
-
-    console.error("Query failed:", error);
-    // Don't leak database internals to the client; the server log has the details.
-    res.status(500).json({ success: false, message: "The query could not be executed" });
+    sendQueryError(res, error);
   }
+}
+
+function sendQueryError(res: Response, error: unknown) {
+  if (error instanceof UnanswerableQuestionError) {
+    res.status(422).json({ success: false, code: "unanswerable", message: error.reason });
+    return;
+  }
+
+  if (error instanceof IntentValidationError) {
+    res.status(error.stage === "shape" ? 400 : 422).json({
+      success: false,
+      code: "invalid_intent",
+      message: "Could not build a valid query for this request",
+      stage: error.stage,
+      issues: error.issues
+    });
+    return;
+  }
+
+  if (error instanceof LlmNotConfiguredError) {
+    res.status(503).json({ success: false, code: "llm_not_configured", message: error.message });
+    return;
+  }
+
+  if (error instanceof LlmRequestError) {
+    console.error("LLM request failed:", error.message);
+    // Vendor details (quota, key problems) stay in the server log.
+    res.status(502).json({ success: false, code: "llm_error", message: "The AI service could not process the question" });
+    return;
+  }
+
+  if (error instanceof DatabaseError && error.code === "57014") {
+    // statement_timeout fired
+    res.status(504).json({ success: false, code: "timeout", message: "The query took too long and was cancelled" });
+    return;
+  }
+
+  console.error("Query failed:", error);
+  // Don't leak database internals to the client; the server log has the details.
+  res.status(500).json({ success: false, code: "query_failed", message: "The query could not be executed" });
 }

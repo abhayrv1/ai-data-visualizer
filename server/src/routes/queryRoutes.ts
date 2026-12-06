@@ -1,7 +1,10 @@
 import { Router } from "express";
-import { runIntentHandler } from "../controllers/queryController";
+import { askQuestionHandler, runIntentHandler } from "../controllers/queryController";
 
 export const queryRouter = Router();
 
-// Phase 4 adds: POST /  (natural-language question → LLM → intent → results)
+// English question → LLM → intent → SQL → rows
+queryRouter.post("/", askQuestionHandler);
+
+// Intent JSON → SQL → rows (no LLM)
 queryRouter.post("/intent", runIntentHandler);

@@ -1,5 +1,8 @@
 import { pool } from "../database/connection";
 import { getSchema } from "../database/schema-cache";
+import type { DatabaseSchema } from "../database/schema-types";
+import { getLlmClient, type LlmClient } from "../ai/llmClient";
+import { questionToIntent, type AttemptLog } from "../ai/questionToIntent";
 import { compileIntent, type OutputColumn } from "../query-engine/compiler";
 import { IntentValidationError } from "../query-engine/errors";
 import { QueryIntent } from "../query-engine/schema";
@@ -15,18 +18,13 @@ export interface QueryResult {
   durationMs: number;
 }
 
-/**
- * Intent JSON (untrusted) → validated → SQL → rows.
- *
- * Phase 4 will put the LLM in front of this: question → intent → runIntent().
- * Throws IntentValidationError for bad intents; lets database errors propagate.
- */
-export async function runIntent(rawIntent: unknown): Promise<QueryResult> {
-  const parsed = QueryIntent.safeParse(rawIntent);
-  if (!parsed.success) throw IntentValidationError.fromZod(parsed.error);
-  const intent = parsed.data;
+export interface QuestionResult extends QueryResult {
+  question: string;
+  llm: { model: string; attempts: AttemptLog[] };
+}
 
-  const schema = await getSchema();
+/** Compile a validated intent and run it on the read-only connection. */
+async function executeIntent(intent: QueryIntent, schema: DatabaseSchema): Promise<QueryResult> {
   const compiled = compileIntent(intent, schema);
 
   const started = performance.now();
@@ -43,4 +41,30 @@ export async function runIntent(rawIntent: unknown): Promise<QueryResult> {
     limitReached: result.rows.length >= compiled.limit,
     durationMs
   };
+}
+
+/**
+ * Intent JSON (untrusted) → validated → SQL → rows. No LLM involved.
+ * Throws IntentValidationError for bad intents; lets database errors propagate.
+ */
+export async function runIntent(rawIntent: unknown): Promise<QueryResult> {
+  const parsed = QueryIntent.safeParse(rawIntent);
+  if (!parsed.success) throw IntentValidationError.fromZod(parsed.error);
+  return executeIntent(parsed.data, await getSchema());
+}
+
+/**
+ * English question → LLM → validated intent (with one retry) → SQL → rows.
+ *
+ * Throws UnanswerableQuestionError, IntentValidationError (still invalid after the
+ * retry), LlmNotConfiguredError / LlmRequestError, or database errors.
+ */
+export async function answerQuestion(
+  question: string,
+  llm: LlmClient = getLlmClient()
+): Promise<QuestionResult> {
+  const schema = await getSchema();
+  const { intent, attempts, model } = await questionToIntent(question, schema, llm);
+  const result = await executeIntent(intent, schema);
+  return { question, llm: { model, attempts }, ...result };
 }

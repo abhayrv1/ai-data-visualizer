@@ -61,14 +61,22 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - `services/queryService.ts` `runIntent()` (Zod → schema → compile → execute) + `POST /api/query/intent` (400 shape / 422 schema / 504 timeout / 500 generic, no DB internals leaked).
   - **Time & types fix (`connection.ts`):** every session `TimeZone=UTC` (server default was Asia/Calcutta → January bucket came out as `2021-12-31T18:30Z`); DATE and TIMESTAMP parsed as raw strings; INT8 → number when safe; NUMERIC → number (precision loss > ~15 digits, OK for charts). TIMESTAMPTZ stays a JS Date (exact instant).
   - Tests: 90 total — quote, validator, compiler (exact SQL), schema; `engine.integration.test.ts` runs all 10 examples on live Pagila (skipped without `DATABASE_URL`). Fixture: `query-engine/__fixtures__/pagila-schema.json`.
-- [ ] **Phase 4 – LLM integration:** schema-to-compact-text, prompt with format + few-shot examples, Gemini structured output, `safeParse` + one retry feeding errors back, `POST /api/query` returns `{ intent, sql, rows, columns }`.
+- [x] **Phase 4 – LLM integration:**
+  - `ai/schemaToText.ts` — compact schema for the prompt (`## film (table, ~1,000 rows)` / `- rating: text, one of: G | PG | ...`), < 1/3 the size of the JSON.
+  - `ai/prompt.ts` — system prompt: rules, intent format, schema, today's date, all 10 examples + 2 "unanswerable" examples. Question wrapped in `<<< >>>` delimiters. Retry message lists exact issues.
+  - `ai/responseSchema.ts` — `LlmResponse = { intent } | { unanswerable: reason }` (exactly one). `llmResponseJsonSchema()` = `z.toJSONSchema` sanitized to Gemini's supported keywords (`const`→`enum`, drops pattern/length/default). `dropNulls` before Zod.
+  - `ai/llmClient.ts` — `LlmClient` interface (fakeable in tests); `GeminiClient` (temperature 0, JSON mode + `responseJsonSchema`, 30s timeout); lazy `getLlmClient()`; placeholder values treated as unset; model `GEMINI_MODEL` or default `gemini-flash-latest`. Errors: `LlmNotConfiguredError` (503), `LlmRequestError` (502).
+  - `ai/questionToIntent.ts` — JSON.parse → Zod → `validateIntent`; on failure send the model its answer + exact errors and retry once (`MAX_ATTEMPTS = 2`); `UnanswerableQuestionError` (422, no retry); still invalid → `IntentValidationError` (422).
+  - `POST /api/query { question }` (3–500 chars) → `{ question, llm: { model, attempts }, intent, sql, columns, rows, rowCount, limitReached, durationMs }`. `POST /api/query/intent` unchanged.
+  - Tests: 109 total; `questionToIntent.test.ts` uses a FakeLlm (retry, non-JSON, smuggled SQL, give-up, unanswerable, fences/nulls).
+  - `server/.env.example` added. **Not yet live-tested against Gemini**: `.env` still had placeholder `GEMINI_API_KEY`/`GEMINI_MODEL`.
 - [ ] **Phase 5 – Joins & advanced:** FK graph + BFS for join paths, cross-table columns, `date_trunc` bucketing, HAVING, IN / BETWEEN / ILIKE.
 - [ ] **Phase 6 – Frontend:** question box, results area, "show SQL" toggle, chart auto-selection (time+number → line, category+number → bar, few categories → pie, number+number → scatter, else table) with user override, loading/error states, history.
 - [ ] **Phase 7 – User DB connections:** connection form + test, pool per connection, cached schema per DB, encrypted credentials (AES-GCM) or session-only, never returned to client; relevant-table selection for large schemas.
 - [ ] **Phase 8 – PDF export:** html2canvas + jsPDF (simple) or Puppeteer server-side (better quality). Include question, chart, SQL, data table.
 - [ ] **Phase 9 – Eval & polish:** 50–100 question benchmark with expected results + accuracy script, clarification responses for ambiguous questions, README with architecture diagram + demo GIF + accuracy number, deploy (Vercel / Render or Railway / Neon).
 
-**Current phase:** Phase 4
+**Current phase:** Phase 5
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.
