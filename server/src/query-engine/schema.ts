@@ -7,22 +7,24 @@ import { z } from "zod";
  * JSON. It never writes SQL. This file checks the *shape* of that JSON.
  *
  * Two layers of validation, on purpose:
- *   1. Shape (this file, Phase 2): right keys, right types, allowed operators,
- *      internally consistent (e.g. GROUP BY matches the selected dimensions).
- *      Needs no database.
- *   2. Meaning (validator, Phase 3): the table and columns actually exist in the
- *      introspected schema, and filter values fit the column types.
+ *   1. Shape (this file): right keys, right types, allowed operators, internally
+ *      consistent (e.g. GROUP BY matches the selected dimensions). Needs no database.
+ *   2. Meaning (validator.ts): tables and columns exist in the introspected schema,
+ *      a join path exists, and values fit the column types.
  *
- * Phase 2 scope: one table, no joins, no HAVING, filters are ANDed.
+ * Joins: the LLM never writes join conditions. It just says which table a column
+ * comes from ({ "table": "customer", "column": "first_name" }); the engine finds how
+ * to connect that table to the base table by walking foreign keys (join-planner.ts).
+ * This removes a whole class of LLM mistakes: invented or wrong join conditions.
  */
 
 // ---------- building blocks ----------
 
 /**
  * Table / column names. Deliberately NOT restricted to [a-z_] here: real
- * databases have names like "Order Date". Safety comes from Phase 3, where every
- * name must exactly match a name from the introspected schema (whitelist) and is
- * then quoted. 63 = Postgres's maximum identifier length (NAMEDATALEN - 1).
+ * databases have names like "Order Date". Safety comes from the validator, where
+ * every name must exactly match a name from the introspected schema (whitelist) and
+ * is then quoted. 63 = Postgres's maximum identifier length (NAMEDATALEN - 1).
  */
 const Identifier = z.string().trim().min(1).max(63);
 
@@ -42,17 +44,30 @@ export const Aggregate = z.enum(AGGREGATES);
 export const DATE_BUCKETS = ["day", "week", "month", "quarter", "year"] as const;
 export const DateBucket = z.enum(DATE_BUCKETS);
 
+export const COMPARISON_OPS = ["eq", "neq", "gt", "gte", "lt", "lte"] as const;
+export const LIST_OPS = ["in", "not_in"] as const;
+export const TEXT_OPS = ["contains", "starts_with", "ends_with"] as const;
+export const NULL_OPS = ["is_null", "is_not_null"] as const;
+
 /** Filter values are always sent to Postgres as $1, $2... parameters, never spliced into SQL. */
-const FilterValue = z.union([z.string().max(500), z.number(), z.boolean()]);
+const Scalar = z.union([z.string().max(500), z.number(), z.boolean()]);
+
+/**
+ * Which table a column belongs to. Omitted = the intent's base `table`.
+ * Any other table is joined automatically along foreign keys.
+ */
+const TableRef = Identifier.optional();
 
 // ---------- select ----------
 
 /**
  * One output column. Either:
  *  - a dimension:   { column: "rating" }  or  { column: "payment_date", bucket: "month" }
+ *                   or from another table: { table: "category", column: "name" }
  *  - an aggregate:  { column: "amount", aggregate: "sum" }  or  { column: "*", aggregate: "count" }
  */
 export const SelectItem = z.strictObject({
+  table: TableRef,
   column: z.union([z.literal("*"), Identifier]),
   aggregate: Aggregate.optional(),
   bucket: DateBucket.optional(),
@@ -62,27 +77,68 @@ export const SelectItem = z.strictObject({
 // ---------- filters (WHERE, all ANDed) ----------
 
 const ComparisonFilter = z.strictObject({
+  table: TableRef,
   column: Identifier,
-  op: z.enum(["eq", "neq", "gt", "gte", "lt", "lte"]),
-  value: FilterValue
+  op: z.enum(COMPARISON_OPS),
+  value: Scalar
 });
 
 /** IS NULL / IS NOT NULL take no value; strictObject rejects one if the LLM adds it. */
 const NullFilter = z.strictObject({
+  table: TableRef,
   column: Identifier,
-  op: z.enum(["is_null", "is_not_null"])
+  op: z.enum(NULL_OPS)
 });
 
-export const Filter = z.union([ComparisonFilter, NullFilter]);
+/** IN / NOT IN a list. Compiled to `= ANY($n)`: one parameter for the whole list. */
+const ListFilter = z.strictObject({
+  table: TableRef,
+  column: Identifier,
+  op: z.enum(LIST_OPS),
+  value: z.array(z.union([z.string().max(500), z.number()])).min(1).max(100)
+});
 
-// ---------- group by / order by ----------
+/** Inclusive range for NUMBERS. For dates use gte + lt (see validator for why). */
+const BetweenFilter = z.strictObject({
+  table: TableRef,
+  column: Identifier,
+  op: z.literal("between"),
+  value: z.tuple([z.number(), z.number()])
+});
+
+/**
+ * Case-insensitive text search, compiled to ILIKE. The LLM gives plain text, not a
+ * pattern: the compiler adds the % wildcards and escapes any % or _ in the text, so
+ * "100%" searches for the characters "100%" instead of "100 followed by anything".
+ */
+const TextFilter = z.strictObject({
+  table: TableRef,
+  column: Identifier,
+  op: z.enum(TEXT_OPS),
+  value: z.string().min(1).max(200)
+});
+
+export const Filter = z.union([ComparisonFilter, NullFilter, ListFilter, BetweenFilter, TextFilter]);
+
+// ---------- group by / having / order by ----------
 
 export const GroupByItem = z.strictObject({
+  table: TableRef,
   column: Identifier,
   bucket: DateBucket.optional()
 });
 
-/** `field` names an output column: a select alias, or a column name. */
+/**
+ * HAVING: filter groups by an aggregated value, e.g. "customers who spent more than
+ * $150". `field` must be the output name of an aggregate select item.
+ */
+export const HavingItem = z.strictObject({
+  field: Identifier,
+  op: z.enum(COMPARISON_OPS),
+  value: z.union([z.number(), z.string().max(100)])
+});
+
+/** `field` names an output column: a select alias, or a base-table column name. */
 export const OrderByItem = z.strictObject({
   field: Identifier,
   direction: z.enum(["asc", "desc"]).default("asc")
@@ -97,16 +153,18 @@ const IntentShape = z.strictObject({
   select: z.array(SelectItem).min(1).max(20),
   filters: z.array(Filter).max(20).default([]),
   groupBy: z.array(GroupByItem).max(10).default([]),
+  having: z.array(HavingItem).max(10).default([]),
   orderBy: z.array(OrderByItem).max(5).default([]),
   limit: z.number().int().min(1).max(MAX_LIMIT).optional()
 });
 
 /**
  * The name a select item will have in the result set. Used to detect duplicate
- * output names and to resolve orderBy fields. The compiler must use the same rule.
+ * output names and to resolve orderBy/having fields. The compiler uses the same rule.
  *   { column: "amount", aggregate: "sum" }           -> "sum_amount"
  *   { column: "*", aggregate: "count" }               -> "count"
  *   { column: "payment_date", bucket: "month" }       -> "payment_date_month"
+ *   { table: "category", column: "name" }             -> "name"  (give an alias!)
  */
 export function outputName(item: z.infer<typeof SelectItem>): string {
   if (item.alias) return item.alias;
@@ -118,6 +176,8 @@ export function outputName(item: z.infer<typeof SelectItem>): string {
 
 export const QueryIntent = IntentShape.superRefine((intent, ctx) => {
   const hasAggregate = intent.select.some((s) => s.aggregate);
+  // A column ref without `table` means the base table; normalize before comparing.
+  const tableOf = (ref: { table?: string }) => ref.table ?? intent.table;
 
   intent.select.forEach((item, i) => {
     const path = ["select", i];
@@ -143,14 +203,15 @@ export const QueryIntent = IntentShape.superRefine((intent, ctx) => {
     // SQL rule: with aggregates, every plain column must be in GROUP BY
     if (hasAggregate && !item.aggregate) {
       const grouped = intent.groupBy.some(
-        (g) => g.column === item.column && g.bucket === item.bucket
+        (g) => tableOf(g) === tableOf(item) && g.column === item.column && g.bucket === item.bucket
       );
       if (!grouped) {
-        const desc = item.bucket ? `${item.column} (bucket: ${item.bucket})` : item.column;
+        const ref = item.table ? `${item.table}.${item.column}` : item.column;
+        const desc = item.bucket ? `${ref} (bucket: ${item.bucket})` : ref;
         ctx.addIssue({
           code: "custom",
           path,
-          message: `"${desc}" is not aggregated, so it must also appear in groupBy with the same bucket`
+          message: `"${desc}" is not aggregated, so it must also appear in groupBy with the same table and bucket`
         });
       }
     }
@@ -169,11 +230,40 @@ export const QueryIntent = IntentShape.superRefine((intent, ctx) => {
     }
     seen.set(name, i);
   });
+
+  // HAVING filters aggregated groups, so it needs an aggregated query
+  if (intent.having.length > 0) {
+    const aggregateOutputs = new Set(intent.select.filter((s) => s.aggregate).map(outputName));
+    intent.having.forEach((h, i) => {
+      if (!aggregateOutputs.has(h.field)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["having", i, "field"],
+          message:
+            aggregateOutputs.size === 0
+              ? "having needs at least one aggregate in select"
+              : `having.field must be the output name of an aggregate: ${[...aggregateOutputs].join(", ")}`
+        });
+      }
+    });
+  }
+
+  // BETWEEN [low, high] with low > high matches nothing; almost certainly a mistake
+  intent.filters.forEach((f, i) => {
+    if (f.op === "between" && f.value[0] > f.value[1]) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["filters", i, "value"],
+        message: "between needs [low, high] with low <= high"
+      });
+    }
+  });
 });
 
 /** Input type: what the LLM may send (defaults not yet applied). */
 export type QueryIntentInput = z.input<typeof QueryIntent>;
-/** Output type: after parsing (filters/groupBy/orderBy always arrays, direction always set). */
+/** Output type: after parsing (filters/groupBy/having/orderBy always arrays, direction always set). */
 export type QueryIntent = z.output<typeof QueryIntent>;
 export type SelectItem = z.infer<typeof SelectItem>;
 export type Filter = z.infer<typeof Filter>;
+export type HavingItem = z.infer<typeof HavingItem>;

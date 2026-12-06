@@ -32,8 +32,8 @@ describe("compileIntent — exact SQL", () => {
     );
     expect(q.values).toEqual([DEFAULT_LIMIT]);
     expect(q.columns).toEqual([
-      { name: "month", category: "datetime", sourceColumn: "payment_date", bucket: "month" },
-      { name: "revenue", category: "number", sourceColumn: "amount", aggregate: "sum" }
+      { name: "month", category: "datetime", sourceTable: "payment", sourceColumn: "payment_date", bucket: "month" },
+      { name: "revenue", category: "number", sourceTable: "payment", sourceColumn: "amount", aggregate: "sum" }
     ]);
   });
 

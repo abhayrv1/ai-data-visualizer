@@ -66,6 +66,10 @@ const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const isRetryable = (error: LlmRequestError) =>
   error.status === undefined || RETRYABLE_STATUS.has(error.status);
 
+/** 400 "The specified schema produces a constraint that has too many states..." */
+const isSchemaRejection = (error: LlmRequestError) =>
+  error.status === 400 && /schema/i.test(error.message);
+
 /** Treat empty values and template placeholders ("YOUR_API_KEY") as "not set". */
 function configured(value: string | undefined): string | undefined {
   const v = value?.trim();
@@ -91,6 +95,16 @@ export class GeminiClient implements LlmClient {
         return { text: await this.callModel(model, request), model };
       } catch (error) {
         lastError = error as LlmRequestError;
+        // Gemini can refuse a response schema it finds too complex. Plain JSON mode
+        // still works: the prompt describes the format and Zod validates the result.
+        if (request.jsonSchema && isSchemaRejection(lastError)) {
+          console.warn(`Gemini model ${model} rejected the response schema; retrying in plain JSON mode`);
+          try {
+            return { text: await this.callModel(model, { ...request, jsonSchema: undefined }), model };
+          } catch (retryError) {
+            lastError = retryError as LlmRequestError;
+          }
+        }
         if (!isRetryable(lastError)) throw lastError;
         console.warn(`Gemini model ${model} unavailable (${lastError.status ?? "network"}), trying next`);
       }

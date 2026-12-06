@@ -240,7 +240,9 @@ export function buildSchema(
     seenFk.add(key);
 
     relationships.push({
-      name: con.name,
+      // A key copied from a partition is named after it ("payment_p2022_01_..."); use
+      // Postgres's default naming for the parent instead.
+      name: con.defined_on_root ? con.name : `${con.table_name}_${con.columns.join("_")}_fkey`,
       fromTable: con.table_name,
       fromColumns: con.columns,
       toTable: con.ref_table,

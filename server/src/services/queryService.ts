@@ -15,6 +15,8 @@ export interface QueryResult {
   rowCount: number;
   /** True when the result hit the LIMIT, so there may be more rows. */
   limitReached: boolean;
+  /** Caveats about the numbers (e.g. rows counted in several groups after a join). */
+  warnings: string[];
   durationMs: number;
 }
 
@@ -39,6 +41,7 @@ async function executeIntent(intent: QueryIntent, schema: DatabaseSchema): Promi
     rows: result.rows,
     rowCount: result.rowCount ?? result.rows.length,
     limitReached: result.rows.length >= compiled.limit,
+    warnings: compiled.warnings,
     durationMs
   };
 }

@@ -27,6 +27,10 @@ export type LlmResponse = z.output<typeof LlmResponse>;
  * Gemini supports only a subset of JSON Schema, so we keep the keywords it knows and
  * drop the rest (patterns, lengths, defaults...). That's fine: the schema only
  * *guides* generation; Zod still validates everything afterwards.
+ *
+ * Array and number limits (minItems/maxItems/minimum/maximum) are dropped too: with
+ * the join/filter features, they made Gemini reject the schema ("too many states for
+ * serving"), because every allowed length multiplies the states it must track.
  */
 const GEMINI_KEYWORDS = new Set([
   "type",
@@ -36,10 +40,6 @@ const GEMINI_KEYWORDS = new Set([
   "enum",
   "anyOf",
   "description",
-  "minItems",
-  "maxItems",
-  "minimum",
-  "maximum",
   "additionalProperties",
   "format",
   "title"

@@ -2,6 +2,458 @@
   "schemaName": "public",
   "introspectedAt": "2026-01-01T00:00:00.000Z",
   "tables": {
+    "actor": {
+      "name": "actor",
+      "kind": "table",
+      "estimatedRows": 200,
+      "description": null,
+      "columns": [
+        {
+          "name": "actor_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "first_name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "actor_id"
+      ]
+    },
+    "actor_info": {
+      "name": "actor_info",
+      "kind": "view",
+      "estimatedRows": 0,
+      "description": null,
+      "columns": [
+        {
+          "name": "actor_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "first_name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "film_info",
+          "dataType": "jsonb",
+          "category": "other",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": []
+    },
+    "address": {
+      "name": "address",
+      "kind": "table",
+      "estimatedRows": 1003,
+      "description": null,
+      "columns": [
+        {
+          "name": "address_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "address",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "address2",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "district",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "city_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "postal_code",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "phone",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "address_id"
+      ]
+    },
+    "category": {
+      "name": "category",
+      "kind": "table",
+      "estimatedRows": 0,
+      "description": null,
+      "columns": [
+        {
+          "name": "category_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "category_id"
+      ]
+    },
+    "city": {
+      "name": "city",
+      "kind": "table",
+      "estimatedRows": 600,
+      "description": null,
+      "columns": [
+        {
+          "name": "city_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "city",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "country_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "city_id"
+      ]
+    },
+    "country": {
+      "name": "country",
+      "kind": "table",
+      "estimatedRows": 109,
+      "description": null,
+      "columns": [
+        {
+          "name": "country_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "country",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "country_id"
+      ]
+    },
+    "customer": {
+      "name": "customer",
+      "kind": "table",
+      "estimatedRows": 999,
+      "description": null,
+      "columns": [
+        {
+          "name": "customer_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "store_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "first_name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "email",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "address_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "activebool",
+          "dataType": "boolean",
+          "category": "boolean",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "create_date",
+          "dataType": "date",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "active",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "uuid",
+          "dataType": "uuid",
+          "category": "other",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "customer_id"
+      ]
+    },
+    "customer_list": {
+      "name": "customer_list",
+      "kind": "view",
+      "estimatedRows": 0,
+      "description": null,
+      "columns": [
+        {
+          "name": "id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "address",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "zip code",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "phone",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "city",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "country",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "notes",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "sid",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": []
+    },
     "film": {
       "name": "film",
       "kind": "table",
@@ -139,6 +591,316 @@
       "primaryKey": [
         "film_id"
       ]
+    },
+    "film_actor": {
+      "name": "film_actor",
+      "kind": "table",
+      "estimatedRows": 5462,
+      "description": null,
+      "columns": [
+        {
+          "name": "actor_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "film_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "actor_id",
+        "film_id"
+      ]
+    },
+    "film_category": {
+      "name": "film_category",
+      "kind": "table",
+      "estimatedRows": 2367,
+      "description": null,
+      "columns": [
+        {
+          "name": "film_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "category_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "film_id",
+        "category_id"
+      ]
+    },
+    "film_list": {
+      "name": "film_list",
+      "kind": "view",
+      "estimatedRows": 0,
+      "description": null,
+      "columns": [
+        {
+          "name": "fid",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "title",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "description",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "category",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "price",
+          "dataType": "numeric(4,2)",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "length",
+          "dataType": "smallint",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "rating",
+          "dataType": "mpaa_rating",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null,
+          "enumValues": [
+            "G",
+            "PG",
+            "PG-13",
+            "R",
+            "NC-17"
+          ]
+        },
+        {
+          "name": "actors",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": []
+    },
+    "inventory": {
+      "name": "inventory",
+      "kind": "table",
+      "estimatedRows": 4581,
+      "description": null,
+      "columns": [
+        {
+          "name": "inventory_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "film_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "store_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "inventory_id"
+      ]
+    },
+    "language": {
+      "name": "language",
+      "kind": "table",
+      "estimatedRows": 0,
+      "description": null,
+      "columns": [
+        {
+          "name": "language_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "language_id"
+      ]
+    },
+    "nicer_but_slower_film_list": {
+      "name": "nicer_but_slower_film_list",
+      "kind": "view",
+      "estimatedRows": 0,
+      "description": null,
+      "columns": [
+        {
+          "name": "fid",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "title",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "description",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "category",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "price",
+          "dataType": "numeric(4,2)",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "length",
+          "dataType": "smallint",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "rating",
+          "dataType": "mpaa_rating",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null,
+          "enumValues": [
+            "G",
+            "PG",
+            "PG-13",
+            "R",
+            "NC-17"
+          ]
+        },
+        {
+          "name": "actors",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": []
     },
     "payment": {
       "name": "payment",
@@ -283,46 +1045,14 @@
         "rental_id"
       ]
     },
-    "customer": {
-      "name": "customer",
-      "kind": "table",
-      "estimatedRows": 999,
+    "rental_by_category": {
+      "name": "rental_by_category",
+      "kind": "materialized_view",
+      "estimatedRows": 16,
       "description": null,
       "columns": [
         {
-          "name": "customer_id",
-          "dataType": "integer",
-          "category": "number",
-          "nullable": false,
-          "isPrimaryKey": true,
-          "description": null
-        },
-        {
-          "name": "store_id",
-          "dataType": "integer",
-          "category": "number",
-          "nullable": false,
-          "isPrimaryKey": false,
-          "description": null
-        },
-        {
-          "name": "first_name",
-          "dataType": "text",
-          "category": "text",
-          "nullable": false,
-          "isPrimaryKey": false,
-          "description": null
-        },
-        {
-          "name": "last_name",
-          "dataType": "text",
-          "category": "text",
-          "nullable": false,
-          "isPrimaryKey": false,
-          "description": null
-        },
-        {
-          "name": "email",
+          "name": "category",
           "dataType": "text",
           "category": "text",
           "nullable": true,
@@ -330,57 +1060,73 @@
           "description": null
         },
         {
-          "name": "address_id",
-          "dataType": "integer",
-          "category": "number",
-          "nullable": false,
-          "isPrimaryKey": false,
-          "description": null
-        },
-        {
-          "name": "activebool",
-          "dataType": "boolean",
-          "category": "boolean",
-          "nullable": false,
-          "isPrimaryKey": false,
-          "description": null
-        },
-        {
-          "name": "create_date",
-          "dataType": "date",
-          "category": "datetime",
-          "nullable": false,
-          "isPrimaryKey": false,
-          "description": null
-        },
-        {
-          "name": "last_update",
-          "dataType": "timestamp with time zone",
-          "category": "datetime",
-          "nullable": true,
-          "isPrimaryKey": false,
-          "description": null
-        },
-        {
-          "name": "active",
-          "dataType": "integer",
+          "name": "total_sales",
+          "dataType": "numeric",
           "category": "number",
           "nullable": true,
-          "isPrimaryKey": false,
-          "description": null
-        },
-        {
-          "name": "uuid",
-          "dataType": "uuid",
-          "category": "other",
-          "nullable": false,
           "isPrimaryKey": false,
           "description": null
         }
       ],
-      "primaryKey": [
-        "customer_id"
-      ]
+      "primaryKey": []
+    },
+    "sales_by_film_category": {
+      "name": "sales_by_film_category",
+      "kind": "view",
+      "estimatedRows": 0,
+      "description": null,
+      "columns": [
+        {
+          "name": "category",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "total_sales",
+          "dataType": "numeric",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": []
+    },
+    "sales_by_store": {
+      "name": "sales_by_store",
+      "kind": "view",
+      "estimatedRows": 0,
+      "description": null,
+      "columns": [
+        {
+          "name": "store",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "manager",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "total_sales",
+          "dataType": "numeric",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": []
     },
     "staff": {
       "name": "staff",
@@ -480,11 +1226,259 @@
       "primaryKey": [
         "staff_id"
       ]
+    },
+    "staff_list": {
+      "name": "staff_list",
+      "kind": "view",
+      "estimatedRows": 0,
+      "description": null,
+      "columns": [
+        {
+          "name": "id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "name",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "address",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "zip code",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "phone",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "city",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "country",
+          "dataType": "text",
+          "category": "text",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "sid",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": true,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": []
+    },
+    "store": {
+      "name": "store",
+      "kind": "table",
+      "estimatedRows": 500,
+      "description": null,
+      "columns": [
+        {
+          "name": "store_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": true,
+          "description": null
+        },
+        {
+          "name": "manager_staff_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "address_id",
+          "dataType": "integer",
+          "category": "number",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        },
+        {
+          "name": "last_update",
+          "dataType": "timestamp with time zone",
+          "category": "datetime",
+          "nullable": false,
+          "isPrimaryKey": false,
+          "description": null
+        }
+      ],
+      "primaryKey": [
+        "store_id"
+      ]
     }
   },
   "relationships": [
     {
-      "name": "payment_p2022_01_customer_id_fkey",
+      "name": "address_city_id_fkey",
+      "fromTable": "address",
+      "fromColumns": [
+        "city_id"
+      ],
+      "toTable": "city",
+      "toColumns": [
+        "city_id"
+      ]
+    },
+    {
+      "name": "city_country_id_fkey",
+      "fromTable": "city",
+      "fromColumns": [
+        "country_id"
+      ],
+      "toTable": "country",
+      "toColumns": [
+        "country_id"
+      ]
+    },
+    {
+      "name": "customer_address_id_fkey",
+      "fromTable": "customer",
+      "fromColumns": [
+        "address_id"
+      ],
+      "toTable": "address",
+      "toColumns": [
+        "address_id"
+      ]
+    },
+    {
+      "name": "customer_store_id_fkey",
+      "fromTable": "customer",
+      "fromColumns": [
+        "store_id"
+      ],
+      "toTable": "store",
+      "toColumns": [
+        "store_id"
+      ]
+    },
+    {
+      "name": "film_language_id_fkey",
+      "fromTable": "film",
+      "fromColumns": [
+        "language_id"
+      ],
+      "toTable": "language",
+      "toColumns": [
+        "language_id"
+      ]
+    },
+    {
+      "name": "film_original_language_id_fkey",
+      "fromTable": "film",
+      "fromColumns": [
+        "original_language_id"
+      ],
+      "toTable": "language",
+      "toColumns": [
+        "language_id"
+      ]
+    },
+    {
+      "name": "film_actor_actor_id_fkey",
+      "fromTable": "film_actor",
+      "fromColumns": [
+        "actor_id"
+      ],
+      "toTable": "actor",
+      "toColumns": [
+        "actor_id"
+      ]
+    },
+    {
+      "name": "film_actor_film_id_fkey",
+      "fromTable": "film_actor",
+      "fromColumns": [
+        "film_id"
+      ],
+      "toTable": "film",
+      "toColumns": [
+        "film_id"
+      ]
+    },
+    {
+      "name": "film_category_category_id_fkey",
+      "fromTable": "film_category",
+      "fromColumns": [
+        "category_id"
+      ],
+      "toTable": "category",
+      "toColumns": [
+        "category_id"
+      ]
+    },
+    {
+      "name": "film_category_film_id_fkey",
+      "fromTable": "film_category",
+      "fromColumns": [
+        "film_id"
+      ],
+      "toTable": "film",
+      "toColumns": [
+        "film_id"
+      ]
+    },
+    {
+      "name": "inventory_film_id_fkey",
+      "fromTable": "inventory",
+      "fromColumns": [
+        "film_id"
+      ],
+      "toTable": "film",
+      "toColumns": [
+        "film_id"
+      ]
+    },
+    {
+      "name": "inventory_store_id_fkey",
+      "fromTable": "inventory",
+      "fromColumns": [
+        "store_id"
+      ],
+      "toTable": "store",
+      "toColumns": [
+        "store_id"
+      ]
+    },
+    {
+      "name": "payment_customer_id_fkey",
       "fromTable": "payment",
       "fromColumns": [
         "customer_id"
@@ -495,7 +1489,7 @@
       ]
     },
     {
-      "name": "payment_p2022_01_rental_id_fkey",
+      "name": "payment_rental_id_fkey",
       "fromTable": "payment",
       "fromColumns": [
         "rental_id"
@@ -506,7 +1500,7 @@
       ]
     },
     {
-      "name": "payment_p2022_01_staff_id_fkey",
+      "name": "payment_staff_id_fkey",
       "fromTable": "payment",
       "fromColumns": [
         "staff_id"
@@ -528,6 +1522,17 @@
       ]
     },
     {
+      "name": "rental_inventory_id_fkey",
+      "fromTable": "rental",
+      "fromColumns": [
+        "inventory_id"
+      ],
+      "toTable": "inventory",
+      "toColumns": [
+        "inventory_id"
+      ]
+    },
+    {
       "name": "rental_staff_id_fkey",
       "fromTable": "rental",
       "fromColumns": [
@@ -536,6 +1541,39 @@
       "toTable": "staff",
       "toColumns": [
         "staff_id"
+      ]
+    },
+    {
+      "name": "staff_address_id_fkey",
+      "fromTable": "staff",
+      "fromColumns": [
+        "address_id"
+      ],
+      "toTable": "address",
+      "toColumns": [
+        "address_id"
+      ]
+    },
+    {
+      "name": "staff_store_id_fkey",
+      "fromTable": "staff",
+      "fromColumns": [
+        "store_id"
+      ],
+      "toTable": "store",
+      "toColumns": [
+        "store_id"
+      ]
+    },
+    {
+      "name": "store_address_id_fkey",
+      "fromTable": "store",
+      "fromColumns": [
+        "address_id"
+      ],
+      "toTable": "address",
+      "toColumns": [
+        "address_id"
       ]
     }
   ]

@@ -72,13 +72,21 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - `server/.env.example` added.
   - **Live test (20 questions, default chain):** 17 answered correctly, 3 correctly declined (needs joins / prompt injection / off-topic), 0 failures, median ~1.5s, all first-attempt. Fallback exercised live (429 → second model).
   - Introspection now skips materialized views that were never refreshed (`relispopulated`); Pagila's `rental_by_category` was refreshed via the admin connection.
-- [ ] **Phase 5 – Joins & advanced:** FK graph + BFS for join paths, cross-table columns, `date_trunc` bucketing, HAVING, IN / BETWEEN / ILIKE.
+- [x] **Phase 5 – Joins & advanced:**
+  - Intent: every column ref may carry `table` (default = base `table`). The LLM never writes join conditions. New `having[{field, op, value}]` (field = aggregate alias). New filter ops: `in`/`not_in` (list), `between` ([low, high], numbers only), `contains`/`starts_with`/`ends_with` (plain text). Zod: groupBy match includes table; having needs an aggregate; between low ≤ high.
+  - `query-engine/join-planner.ts` — FK graph (edges both directions), **BFS** from the base table → shortest-path tree; union of target paths, parents joined before children, each table once, max 6 hops. Ties: conventional `<table>_id` FK first, then names (film→language uses `language_id`). Each step flags `fansOut` (PK→FK one-to-many, unless the FK is the FK table's whole PK).
+  - Validator: cross-table lookup, reachability via planner, "exists in: …" hints (only joinable tables), per-op type rules (text search only on non-enum text, between only numbers — dates must use gte/lt, in checks each element, boolean/enum restrictions), having value types.
+  - Compiler: `FROM "public"."base" AS "base" JOIN … ON` from FK columns (INNER JOIN), columns qualified only when joined; `= ANY($n)` / `<> ALL($n)` (one array param), `BETWEEN $a AND $b`, `ILIKE $n ESCAPE '\'` with `escapeLike`; HAVING repeats the aggregate expression (aliases not allowed there). Output columns carry `sourceTable`.
+  - **Fan-out warnings** (`warnings[]` in results): Pagila films have up to 3 categories, so revenue per category sums to more than total revenue. Grouping by the "many" side → "counted in more than one group"; filter-only → "totals can be too high". count_distinct/min/max immune. Future: compile filter-only tables as EXISTS semi-joins.
+  - Introspection: FKs copied from partitions get Postgres-style names (`payment_customer_id_fkey`).
+  - AI: schema text adds a "Relationships" section; prompt documents table refs, automatic joins, new ops, having; 8 new examples (18 total); unanswerable example is now anti-join. Gemini schema: dropped min/maxItems/minimum/maximum (they caused 400 "too many states"); if Gemini still rejects a schema, retry the same model in plain JSON mode.
+  - Tests: 186 (join planner, joins/IN/BETWEEN/ILIKE/HAVING/fan-out, integration on live Pagila incl. 18 examples). Live Gemini: 16 new join/advanced questions → 14 correct first try, 2 correctly declined (anti-join, intersection).
 - [ ] **Phase 6 – Frontend:** question box, results area, "show SQL" toggle, chart auto-selection (time+number → line, category+number → bar, few categories → pie, number+number → scatter, else table) with user override, loading/error states, history.
 - [ ] **Phase 7 – User DB connections:** connection form + test, pool per connection, cached schema per DB, encrypted credentials (AES-GCM) or session-only, never returned to client; relevant-table selection for large schemas.
 - [ ] **Phase 8 – PDF export:** html2canvas + jsPDF (simple) or Puppeteer server-side (better quality). Include question, chart, SQL, data table.
 - [ ] **Phase 9 – Eval & polish:** 50–100 question benchmark with expected results + accuracy script, clarification responses for ambiguous questions, README with architecture diagram + demo GIF + accuracy number, deploy (Vercel / Render or Railway / Neon).
 
-**Current phase:** Phase 5
+**Current phase:** Phase 6
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.

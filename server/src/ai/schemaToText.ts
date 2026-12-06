@@ -26,7 +26,21 @@ export function schemaToText(schema: DatabaseSchema, options: { tables?: string[
     Object.hasOwn(schema.tables, n)
   );
 
-  return names.map((name) => tableToText(schema.tables[name])).join("\n\n");
+  const tables = names.map((name) => tableToText(schema.tables[name])).join("\n\n");
+
+  // Foreign keys tell the model which tables can be combined in one question.
+  // (It never writes join conditions; the engine derives them from these.)
+  const included = new Set(names);
+  const relationships = schema.relationships
+    .filter((r) => included.has(r.fromTable) && included.has(r.toTable))
+    .map(
+      (r) =>
+        `- ${r.fromTable}.${r.fromColumns.join(",")} → ${r.toTable}.${r.toColumns.join(",")}`
+    );
+
+  return relationships.length
+    ? `${tables}\n\n## Relationships (foreign keys)\n${relationships.join("\n")}`
+    : tables;
 }
 
 function tableToText(table: TableInfo): string {

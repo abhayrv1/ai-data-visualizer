@@ -8,7 +8,7 @@ import type { QueryIntentInput } from "./schema";
  *  - few-shot examples in the LLM prompt (Phase 4)
  *  - the seed of the accuracy benchmark (Phase 9)
  *
- * All single-table (no joins until Phase 5).
+ * The first 10 use one table; the rest use joins, HAVING, IN, BETWEEN and text search.
  */
 
 export interface IntentExample {
@@ -154,6 +154,127 @@ export const VALID_EXAMPLES: IntentExample[] = [
       orderBy: [{ field: "replacement_cost", direction: "asc" }],
       limit: 50
     }
+  },
+
+  // ---------- joins (columns from other tables; join path found automatically) ----------
+  {
+    question: "Which film category brings in the most revenue?",
+    expectedChart: "bar",
+    // payment → rental → inventory → film → film_category → category (5 joins)
+    intent: {
+      table: "payment",
+      select: [
+        { table: "category", column: "name", alias: "category" },
+        { column: "amount", aggregate: "sum", alias: "revenue" }
+      ],
+      groupBy: [{ table: "category", column: "name" }],
+      orderBy: [{ field: "revenue", direction: "desc" }]
+    }
+  },
+  {
+    question: "Who are the top 5 customers by total spending? Show their names.",
+    expectedChart: "bar",
+    intent: {
+      table: "payment",
+      select: [
+        { column: "customer_id" },
+        { table: "customer", column: "first_name" },
+        { table: "customer", column: "last_name" },
+        { column: "amount", aggregate: "sum", alias: "total_spent" }
+      ],
+      groupBy: [
+        { column: "customer_id" },
+        { table: "customer", column: "first_name" },
+        { table: "customer", column: "last_name" }
+      ],
+      orderBy: [{ field: "total_spent", direction: "desc" }],
+      limit: 5
+    }
+  },
+  {
+    question: "Which customers rented ACADEMY DINOSAUR, and how many times?",
+    expectedChart: "table",
+    // rental → customer, and rental → inventory → film
+    intent: {
+      table: "rental",
+      select: [
+        { table: "customer", column: "first_name" },
+        { table: "customer", column: "last_name" },
+        { column: "*", aggregate: "count", alias: "times_rented" }
+      ],
+      filters: [{ table: "film", column: "title", op: "eq", value: "ACADEMY DINOSAUR" }],
+      groupBy: [
+        { table: "customer", column: "first_name" },
+        { table: "customer", column: "last_name" }
+      ],
+      orderBy: [{ field: "times_rented", direction: "desc" }]
+    }
+  },
+  {
+    question: "What is the total revenue per customer country?",
+    expectedChart: "bar",
+    // payment → customer → address → city → country
+    intent: {
+      table: "payment",
+      select: [
+        { table: "country", column: "country" },
+        { column: "amount", aggregate: "sum", alias: "revenue" }
+      ],
+      groupBy: [{ table: "country", column: "country" }],
+      orderBy: [{ field: "revenue", direction: "desc" }],
+      limit: 20
+    }
+  },
+
+  // ---------- HAVING, IN, BETWEEN, text search ----------
+  {
+    question: "Which customers have spent more than $300 in total?",
+    expectedChart: "bar",
+    intent: {
+      table: "payment",
+      select: [
+        { column: "customer_id" },
+        { column: "amount", aggregate: "sum", alias: "total_spent" }
+      ],
+      groupBy: [{ column: "customer_id" }],
+      having: [{ field: "total_spent", op: "gt", value: 300 }],
+      orderBy: [{ field: "total_spent", direction: "desc" }]
+    }
+  },
+  {
+    question: "How many films are in the Action, Comedy and Drama categories?",
+    expectedChart: "bar",
+    intent: {
+      table: "film_category",
+      select: [
+        { table: "category", column: "name", alias: "category" },
+        { column: "*", aggregate: "count", alias: "films" }
+      ],
+      filters: [{ table: "category", column: "name", op: "in", value: ["Action", "Comedy", "Drama"] }],
+      groupBy: [{ table: "category", column: "name" }],
+      orderBy: [{ field: "films", direction: "desc" }]
+    }
+  },
+  {
+    question: "Which films have LOVE in the title?",
+    expectedChart: "table",
+    intent: {
+      table: "film",
+      select: [{ column: "title" }, { column: "release_year" }],
+      filters: [{ column: "title", op: "contains", value: "love" }],
+      orderBy: [{ field: "title", direction: "asc" }]
+    }
+  },
+  {
+    question: "How many films of each rating are between 60 and 90 minutes long?",
+    expectedChart: "bar",
+    intent: {
+      table: "film",
+      select: [{ column: "rating" }, { column: "*", aggregate: "count", alias: "films" }],
+      filters: [{ column: "length", op: "between", value: [60, 90] }],
+      groupBy: [{ column: "rating" }],
+      orderBy: [{ field: "films", direction: "desc" }]
+    }
   }
 ];
 
@@ -167,9 +288,62 @@ export interface InvalidExample {
 /** Things an LLM realistically gets wrong. Each must be rejected. */
 export const INVALID_EXAMPLES: InvalidExample[] = [
   {
-    why: "unknown key (joins aren't supported yet) — strict objects reject it",
-    intent: { table: "payment", select: [{ column: "amount" }], joins: [{ table: "customer" }] },
+    why: "explicit join conditions — the engine derives joins itself; strict objects reject the key",
+    intent: {
+      table: "payment",
+      select: [{ column: "amount" }],
+      joins: [{ table: "customer", on: "payment.customer_id = customer.customer_id" }]
+    },
     expectedError: "joins"
+  },
+  {
+    why: "having without any aggregate",
+    intent: {
+      table: "film",
+      select: [{ column: "title" }],
+      having: [{ field: "title", op: "gt", value: 1 }]
+    },
+    expectedError: "having needs at least one aggregate"
+  },
+  {
+    why: "having on a field that isn't an aggregate output",
+    intent: {
+      table: "film",
+      select: [{ column: "rating" }, { column: "*", aggregate: "count", alias: "films" }],
+      groupBy: [{ column: "rating" }],
+      having: [{ field: "rating", op: "eq", value: 1 }]
+    },
+    expectedError: "having.field must be the output name of an aggregate: films"
+  },
+  {
+    why: "empty IN list",
+    intent: {
+      table: "film",
+      select: [{ column: "title" }],
+      filters: [{ column: "rating", op: "in", value: [] }]
+    },
+    expectedError: "filters"
+  },
+  {
+    why: "between with low > high",
+    intent: {
+      table: "film",
+      select: [{ column: "title" }],
+      filters: [{ column: "length", op: "between", value: [90, 60] }]
+    },
+    expectedError: "low <= high"
+  },
+  {
+    why: "grouped column from a different table than the selected one",
+    intent: {
+      table: "payment",
+      select: [
+        { table: "customer", column: "customer_id" },
+        { column: "amount", aggregate: "sum" }
+      ],
+      groupBy: [{ column: "customer_id" }]
+    },
+    expectedError: "same table and bucket"
   },
   {
     why: "raw SQL smuggled in as an extra key",
@@ -204,7 +378,7 @@ export const INVALID_EXAMPLES: InvalidExample[] = [
       ],
       groupBy: [{ column: "payment_date" }]
     },
-    expectedError: "same bucket"
+    expectedError: "same table and bucket"
   },
   {
     why: "limit above the maximum",
@@ -212,7 +386,7 @@ export const INVALID_EXAMPLES: InvalidExample[] = [
     expectedError: "limit"
   },
   {
-    why: "operator not supported yet (LIKE comes in Phase 5)",
+    why: "raw LIKE with a pattern — text search is contains/starts_with/ends_with with plain text",
     intent: {
       table: "film",
       select: [{ column: "title" }],

@@ -13,13 +13,13 @@ import { AGGREGATES, DATE_BUCKETS, MAX_LIMIT } from "../query-engine/schema";
  *  - Retry message = the exact validation errors, so the model can fix them.
  */
 
-/** Few-shot example of the "unanswerable" path (joins aren't supported yet). */
+/** Few-shot examples of the "unanswerable" path. */
 const UNANSWERABLE_EXAMPLES = [
   {
-    question: "Which film category brings in the most revenue?",
+    question: "Which customers have never rented a film?",
     answer: {
       unanswerable:
-        "This needs data from several tables (payment, rental, inventory, film_category, category). Only questions about a single table are supported right now."
+        "Finding rows with NO matching rows in another table (anti-join) is not supported yet."
     }
   },
   {
@@ -41,30 +41,41 @@ export function buildSystemPrompt(schemaText: string, now: Date = new Date()): s
 # Output
 Return ONLY a JSON object, either:
   {"intent": { ...query intent... }}
-or, if the question cannot be answered with ONE table of this database:
+or, if the question cannot be answered with this database and format:
   {"unanswerable": "<one short sentence explaining why>"}
 
 # Query intent format
+A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defaults to the base "table".
 {
-  "table": "<one table or view name from the schema>",
-  "select": [ { "column": "<column name or * >", "aggregate"?: "<${AGGREGATES.join(" | ")}>", "bucket"?: "<${DATE_BUCKETS.join(" | ")}>", "alias"?: "<snake_case name>" } ],
-  "filters"?: [ { "column": "<name>", "op": "<eq | neq | gt | gte | lt | lte>", "value": <string | number | boolean> } | { "column": "<name>", "op": "<is_null | is_not_null>" } ],
-  "groupBy"?: [ { "column": "<name>", "bucket"?: "<unit>" } ],
+  "table": "<base table or view>",
+  "select": [ { "table"?, "column": "<column or * >", "aggregate"?: "<${AGGREGATES.join(" | ")}>", "bucket"?: "<${DATE_BUCKETS.join(" | ")}>", "alias"?: "<snake_case name>" } ],
+  "filters"?: [
+    { "table"?, "column", "op": "<eq | neq | gt | gte | lt | lte>", "value": <string | number | boolean> }
+    | { "table"?, "column", "op": "<in | not_in>", "value": [<string | number>, ...] }
+    | { "table"?, "column", "op": "between", "value": [<low number>, <high number>] }
+    | { "table"?, "column", "op": "<contains | starts_with | ends_with>", "value": "<plain text, no wildcards>" }
+    | { "table"?, "column", "op": "<is_null | is_not_null>" }
+  ],
+  "groupBy"?: [ { "table"?, "column", "bucket"?: "<unit>" } ],
+  "having"?: [ { "field": "<alias of an aggregate in select>", "op": "<eq | neq | gt | gte | lt | lte>", "value": <number | ISO date> } ],
   "orderBy"?: [ { "field": "<alias or column name>", "direction": "<asc | desc>" } ],
   "limit"?: <1..${MAX_LIMIT}>
 }
 
 # Rules
-1. Use ONLY tables and columns listed in the schema below, spelled exactly. One table per query (no joins).
-2. "*" is only allowed as {"column": "*", "aggregate": "count"}.
-3. If any select item has an aggregate, every select item WITHOUT an aggregate must also be in "groupBy" with the same "bucket".
-4. "bucket" only on datetime columns, never together with an aggregate. Use it for "per day/week/month/quarter/year" and trends over time.
-5. Filter values must match the column type: numbers for number columns, true/false for boolean, ISO dates like "2022-06-01" for datetime, and for columns with "one of:" use one of those exact values.
-6. Date ranges: use gte for the start and lt for the day after the end (e.g. June 2022 → gte "2022-06-01", lt "2022-07-01"). Today's date is ${now.toISOString().slice(0, 10)}.
-7. Give every aggregate a clear snake_case alias. "orderBy.field" must be an alias or selected column name (in aggregated queries, only those).
-8. "Top N" / "most" / "highest" → orderBy desc + limit N. Time series → order by the bucketed column asc.
-9. Filters are combined with AND. OR, joins, HAVING, LIKE/IN/BETWEEN are not supported: if the question truly needs them, answer "unanswerable".
-10. Prefer answering with a reasonable interpretation over refusing. Refuse only when no single table can answer it.
+1. Use ONLY tables and columns listed in the schema below, spelled exactly.
+2. Joins are automatic: to use a column from another table, set its "table". The engine connects the tables along the foreign keys listed under "Relationships". Never describe join conditions. Choose as base "table" the table whose rows you are counting or summing (e.g. payment for revenue, rental for rentals).
+3. "*" is only allowed as {"column": "*", "aggregate": "count"}.
+4. If any select item has an aggregate, every select item WITHOUT an aggregate must also be in "groupBy" with the same "table" and "bucket".
+5. "bucket" only on datetime columns, never together with an aggregate. Use it for "per day/week/month/quarter/year" and trends over time.
+6. Filter values must match the column type: numbers for number columns, true/false for boolean, ISO dates like "2022-06-01" for datetime, and for columns with "one of:" use one of those exact values.
+7. Date ranges: use gte for the start and lt for the day after the end (e.g. June 2022 → gte "2022-06-01", lt "2022-07-01"); never "between" for dates. Today's date is ${now.toISOString().slice(0, 10)}.
+8. Text search ("with LOVE in the title", "names starting with A"): contains / starts_with / ends_with, case-insensitive. Several allowed values: in. Number ranges: between (inclusive).
+9. Conditions on aggregated values ("customers who spent more than 150", "categories with over 60 films") go in "having", referencing the aggregate's alias.
+10. Give every aggregate and every column from another table a clear snake_case alias. "orderBy.field" must be an alias or selected column name (in aggregated queries, only those).
+11. "Top N" / "most" / "highest" → orderBy desc + limit N. Time series → order by the bucketed column asc. When listing people or things, include a readable name column, not just an id.
+12. Filters are combined with AND. OR between different columns, anti-joins ("never", "without any") and subqueries are not supported: answer "unanswerable".
+13. Prefer answering with a reasonable interpretation over refusing.
 
 # Database schema
 ${schemaText}

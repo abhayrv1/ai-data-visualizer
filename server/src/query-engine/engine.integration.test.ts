@@ -55,6 +55,49 @@ describe.skipIf(!hasDatabase)("engine against live Pagila", () => {
     expect([...totals].sort((a, b) => b - a)).toEqual(totals);
   });
 
+  it("join fan-out is detected and explained (films can have several categories)", async () => {
+    const byCategory = await runIntent(VALID_EXAMPLES[10].intent); // revenue per category, 5 joins
+    expect(byCategory.rows).toHaveLength(16);
+    const total = await runIntent({ table: "payment", select: [{ column: "amount", aggregate: "sum", alias: "t" }] });
+    const sum = byCategory.rows.reduce((acc, r) => acc + (r.revenue as number), 0);
+
+    // In this Pagila, a film can be in up to 3 categories, so a payment appears in
+    // several category groups: the groups add up to MORE than total revenue...
+    expect(sum).toBeGreaterThan(total.rows[0].t as number);
+    // ...and the engine says so instead of letting the user assume they add up.
+    expect(byCategory.warnings).toHaveLength(1);
+    expect(byCategory.warnings[0]).toContain("can be counted in more than one group");
+    // A single-table query has no such caveat
+    expect(total.warnings).toEqual([]);
+  });
+
+  it("IN works with enum columns (array parameter typed from the column)", async () => {
+    const { rows } = await runIntent({
+      table: "film",
+      select: [{ column: "rating" }, { column: "*", aggregate: "count", alias: "n" }],
+      filters: [{ column: "rating", op: "in", value: ["G", "PG"] }],
+      groupBy: [{ column: "rating" }]
+    });
+    expect(rows.map((r) => r.rating).sort()).toEqual(["G", "PG"]);
+  });
+
+  it("text search treats % in the user's text literally", async () => {
+    const literal = await runIntent({
+      table: "film",
+      select: [{ column: "*", aggregate: "count", alias: "n" }],
+      filters: [{ column: "title", op: "contains", value: "%" }]
+    });
+    expect(literal.rows[0].n).toBe(0); // no title contains a % sign (unescaped, it would match all 1000)
+    const love = await runIntent(VALID_EXAMPLES[16].intent);
+    for (const r of love.rows) expect(String(r.title)).toMatch(/love/i);
+  });
+
+  it("HAVING keeps only groups that pass the condition", async () => {
+    const { rows } = await runIntent(VALID_EXAMPLES[14].intent); // customers who spent > $300
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r.total_spent as number).toBeGreaterThan(300);
+  });
+
   it("an injection attempt in a value is just a string that matches nothing", async () => {
     const { rows } = await runIntent({
       table: "film",
