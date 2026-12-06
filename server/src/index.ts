@@ -8,6 +8,8 @@ import {
   assertReadOnlyConnection,
   closePool
 } from "./database/connection";
+import { getSchema } from "./database/schema-cache";
+import { schemaRouter } from "./routes/schemaRoutes";
 
 const app = express();
 
@@ -54,6 +56,9 @@ app.get("/api/database/health", async (_req, res) => {
   }
 });
 
+// Database schema (tables, columns, keys, relationships)
+app.use("/api/schema", schemaRouter);
+
 // Start server: verify the DB connection is safe *before* accepting requests.
 async function start() {
   try {
@@ -67,6 +72,19 @@ async function start() {
   const server = app.listen(PORT, () => {
     console.log(`AI Data Visualizer API running at http://localhost:${PORT}`);
   });
+
+  // Warm the schema cache so the first question doesn't pay for introspection.
+  // Not fatal: if it fails, GET /api/schema retries on demand.
+  getSchema()
+    .then((schema) => {
+      const tableCount = Object.keys(schema.tables).length;
+      console.log(
+        `Schema loaded: ${tableCount} tables/views, ${schema.relationships.length} relationships`
+      );
+    })
+    .catch((error) => {
+      console.error("Initial schema introspection failed:", error);
+    });
 
   // Graceful shutdown: stop taking new requests, let in-flight ones finish,
   // then release DB connections so nothing is left open in Postgres.

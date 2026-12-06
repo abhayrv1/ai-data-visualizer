@@ -30,16 +30,22 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
 - `middleware/` — error handling, request validation
 
 ## Roadmap
-- [ ] **Phase 0 – Foundation:**
+- [x] **Phase 0 – Foundation:**
   - [x] `database/connection.ts` (pg Pool, fail-fast on missing `DATABASE_URL`, pool error handler)
   - [x] `.env` / `.env.*` in `server/.gitignore`
   - [x] Local Postgres 19 running, database `ai_visualizer` reachable (`/api/database/health`)
   - [x] Load sample DB (Pagila) into `ai_visualizer` — 15 tables (payment partitioned by month), 8 views, 36 FKs. Omitted: `film_embedding` (needs pgvector, not installed) and Pagila's `GRANT ALL ON SCHEMA public TO PUBLIC`
   - [x] Read-only role `ai_readonly` created (`server/db/setup/readonly-role.sql`): SELECT-only grants, `default_transaction_read_only=on`, `statement_timeout=5s`. `.env`: `DATABASE_URL` → `ai_readonly`, superuser URL kept as `DATABASE_ADMIN_URL` (setup scripts only, never used by the app)
   - [x] `connection.ts`: `statement_timeout` 5s + `query_timeout` 6s, `application_name`, `assertReadOnlyConnection()` (server refuses to start as superuser / non-read-only role), idempotent `closePool()`; `index.ts` graceful SIGINT/SIGTERM shutdown
-  - [x] `git init` (branch `main`, root `.gitignore`; no commits yet)
-- [x] **Phase 0 complete**
-- [ ] **Phase 1 – Schema introspection:** columns/types from `information_schema.columns`; PKs/FKs from `table_constraints` + `key_column_usage`; build a schema object; `GET /api/schema`.
+  - [x] `git init` (branch `main`, root `.gitignore`), pushed to github.com/ar2727065-bit/ai-data-visualizer (public)
+- [x] **Phase 1 – Schema introspection:**
+  - Reads **`pg_catalog`, not `information_schema`** — information_schema hides PK/FK constraints from a SELECT-only role (it returned 0). Visibility = `has_table_privilege` / `has_column_privilege(..., 'SELECT')`.
+  - `database/schema-types.ts` — `DatabaseSchema { schemaName, introspectedAt, tables: Record<name, TableInfo>, relationships[] }`; columns carry `dataType`, `category` (number/text/datetime/boolean/other), `nullable`, `isPrimaryKey`, `enumValues`.
+  - `database/introspect.ts` — `readCatalog()` (3 parameterized catalog queries) + pure `buildSchema()` (testable). Partitions hidden; partition PKs/FKs rolled up to parent via `pg_partition_root()` and de-duplicated (Pagila: 36 raw FKs → 21 relationships). `::text[]` casts because node-pg can't parse `name[]`.
+  - `database/schema-cache.ts` — caches the introspection *promise* (one query for concurrent callers), clears on failure; warmed at startup.
+  - `GET /api/schema` (`?refresh=1` to re-introspect) via `routes/schemaRoutes.ts` + `controllers/schemaController.ts`.
+  - Pagila result: 23 relations (15 tables, 7 views, 1 materialized view), 135 columns, 21 relationships.
+  - Note: Pagila exposes `staff.password` / `staff.picture`; hide sensitive columns with column-level REVOKE on `ai_readonly` (introspection respects it).
 - [ ] **Phase 2 – Intent JSON design:** Zod schema in `query-engine/schema.ts`. Start with `{ table, select[{column, aggregate?, alias?}], filters[{column, op, value}], groupBy[], orderBy[{column, direction}], limit, dateBucket? }`. Write 10 example question → JSON pairs as test cases. No joins yet.
 - [ ] **Phase 3 – SQL engine:** validate identifiers against schema, whitelist + quote identifiers, build clauses, values as `$1..$n` only, enforce max LIMIT (e.g. 1000) and `statement_timeout`. Unit tests with Vitest.
 - [ ] **Phase 4 – LLM integration:** schema-to-compact-text, prompt with format + few-shot examples, Gemini structured output, `safeParse` + one retry feeding errors back, `POST /api/query` returns `{ intent, sql, rows, columns }`.
@@ -49,7 +55,7 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
 - [ ] **Phase 8 – PDF export:** html2canvas + jsPDF (simple) or Puppeteer server-side (better quality). Include question, chart, SQL, data table.
 - [ ] **Phase 9 – Eval & polish:** 50–100 question benchmark with expected results + accuracy script, clarification responses for ambiguous questions, README with architecture diagram + demo GIF + accuracy number, deploy (Vercel / Render or Railway / Neon).
 
-**Current phase:** Phase 1
+**Current phase:** Phase 2
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.
