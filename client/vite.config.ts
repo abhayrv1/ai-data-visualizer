@@ -8,4 +8,12 @@ export default defineConfig({
     apply: 'serve',
   },
   plugins: [react()],
+  server: {
+    port: 5173,
+    // The browser talks to /api on the same origin; Vite forwards it to Express.
+    // No CORS in development, and the client never needs to know the server URL.
+    proxy: {
+      '/api': 'http://localhost:5000',
+    },
+  },
 })

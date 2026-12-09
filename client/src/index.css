@@ -1,111 +1,159 @@
+/*
+ * Design tokens. Every color in the app comes from these variables, so light and
+ * dark mode are one block each. Calm, Datawrapper-like: neutral grays, one blue
+ * accent, a muted categorical palette for charts.
+ */
 :root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
-
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
-
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
   color-scheme: light dark;
+
+  --bg: #f6f6f4;
+  --surface: #ffffff;
+  --surface-muted: #f0f0ed;
+  --surface-hover: rgba(0, 0, 0, 0.04);
+  --surface-selected: rgba(0, 0, 0, 0.07);
+
+  --text: #1d1d1b;
+  --text-secondary: #5b5a56;
+  --text-muted: #8a8984;
+
+  --border: rgba(0, 0, 0, 0.09);
+  --border-strong: rgba(0, 0, 0, 0.18);
+
+  --accent: #2f6fd6;
+  --accent-hover: #245bb3;
+  --accent-soft: rgba(47, 111, 214, 0.1);
+  --on-accent: #ffffff;
+
+  --warning-bg: #fbf1d6;
+  --warning-text: #6f4c00;
+  --danger-bg: #fbeaea;
+  --danger-text: #9d2b2b;
+  --info-bg: #eaf1fb;
+  --info-text: #1d4f9c;
+  --success: #2e8b57;
+
+  /* Charts: first color = accent; the rest are muted and distinguishable */
+  --chart-1: #2f6fd6;
+  --chart-2: #1d9e75;
+  --chart-3: #d0841f;
+  --chart-4: #d85a30;
+  --chart-5: #7f77dd;
+  --chart-6: #d4537e;
+  --chart-7: #6b8e23;
+  --chart-8: #888780;
+  --chart-grid: rgba(0, 0, 0, 0.07);
+  --chart-axis: #8a8984;
+
+  --radius: 8px;
+  --radius-lg: 12px;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
+
+  font: 15px/1.55 var(--font-sans);
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-
-  @media (max-width: 1024px) {
-    font-size: 16px;
-  }
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
-  }
+    --bg: #141413;
+    --surface: #1d1d1c;
+    --surface-muted: #262624;
+    --surface-hover: rgba(255, 255, 255, 0.05);
+    --surface-selected: rgba(255, 255, 255, 0.1);
 
-  #social .button-icon {
-    filter: invert(1) brightness(2);
+    --text: #ecebe7;
+    --text-secondary: #b0afaa;
+    --text-muted: #85847f;
+
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.18);
+
+    --accent: #5b93ec;
+    --accent-hover: #7aa8f0;
+    --accent-soft: rgba(91, 147, 236, 0.16);
+    --on-accent: #0d1b30;
+
+    --warning-bg: rgba(208, 132, 31, 0.16);
+    --warning-text: #f0c36b;
+    --danger-bg: rgba(226, 75, 74, 0.16);
+    --danger-text: #f19b9b;
+    --info-bg: rgba(91, 147, 236, 0.14);
+    --info-text: #9dbff4;
+    --success: #4cbf80;
+
+    --chart-1: #5b93ec;
+    --chart-2: #3cbf95;
+    --chart-3: #e9a13f;
+    --chart-4: #ec7b54;
+    --chart-5: #a19bea;
+    --chart-6: #e47aa0;
+    --chart-7: #93b84a;
+    --chart-8: #a3a29c;
+    --chart-grid: rgba(255, 255, 255, 0.08);
+    --chart-axis: #85847f;
   }
 }
 
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
 body {
   margin: 0;
+  min-height: 100vh;
 }
 
 h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
-}
-
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
-}
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
-}
+h2,
+h3,
 p {
   margin: 0;
 }
 
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
