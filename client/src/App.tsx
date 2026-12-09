@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ExampleQuestions } from './components/ExampleQuestions'
 import { LoadingSteps } from './components/LoadingSteps'
 import { QuestionBox } from './components/QuestionBox'
+import { ResultCard } from './components/ResultCard'
 import { Sidebar } from './components/Sidebar'
 import { useAskQuestion } from './hooks/useAskQuestion'
 import './App.css'
@@ -32,14 +33,7 @@ function App() {
 
           {state.status === 'loading' && <LoadingSteps question={state.question} startedAt={state.startedAt} />}
 
-          {state.status === 'success' && (
-            <section className="placeholder-result">
-              <h2>{state.question}</h2>
-              <p>
-                {state.result.rowCount} rows · {state.result.columns.map((c) => c.name).join(', ')}
-              </p>
-            </section>
-          )}
+          {state.status === 'success' && <ResultCard question={state.question} result={state.result} />}
 
           {state.status === 'error' && (
             <section className="placeholder-result">

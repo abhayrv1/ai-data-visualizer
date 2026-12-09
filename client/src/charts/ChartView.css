@@ -1,0 +1,89 @@
+/* Recharts draws SVG; keep its text in our font and remove focus boxes on click */
+.recharts-wrapper,
+.recharts-wrapper text {
+  font-family: var(--font-sans);
+}
+
+.recharts-wrapper svg:focus,
+.recharts-surface:focus,
+.recharts-sector:focus {
+  outline: none;
+}
+
+.pie {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.pie__legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.pie__legend li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto 52px;
+  align-items: center;
+  gap: 10px;
+}
+
+.pie__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.pie__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pie__value {
+  font-variant-numeric: tabular-nums;
+}
+
+.pie__share {
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.big-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px;
+  padding: 16px 0 8px;
+}
+
+.big-number {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.big-number__value {
+  font-size: 44px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.big-number__label {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .pie {
+    grid-template-columns: 1fr;
+  }
+}
