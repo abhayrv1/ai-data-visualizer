@@ -112,7 +112,8 @@ function BarView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
   const perRow = spec.measures.length > 1 ? 18 * spec.measures.length + 10 : 30
   const height = Math.min(Math.max(data.length * perRow + 40, 160), 1600)
   const longest = Math.max(...data.map((d) => d.label.length))
-  const labelWidth = Math.min(Math.max(longest * 7, 60), 200)
+  // ~7.5px per character at 12px (capitals are wide), plus room for the tick gap
+  const labelWidth = Math.min(Math.max(longest * 7.5 + 16, 60), 220)
 
   return (
     <ResponsiveContainer width="100%" height={height}>

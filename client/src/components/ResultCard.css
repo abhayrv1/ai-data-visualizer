@@ -47,3 +47,31 @@
   font-size: 12px;
   color: var(--text-muted);
 }
+
+.result-card__actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.result-card__actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.result-card__actions button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.result-card__actions button.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}

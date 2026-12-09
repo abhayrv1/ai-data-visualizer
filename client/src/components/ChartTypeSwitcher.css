@@ -1,0 +1,43 @@
+.switcher {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.switcher__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  transition: background 120ms, color 120ms;
+}
+
+.switcher__option:last-child {
+  border-right: 0;
+}
+
+.switcher__option:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.switcher__option--active,
+.switcher__option--active:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.switcher__auto {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

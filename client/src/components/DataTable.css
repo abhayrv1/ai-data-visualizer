@@ -29,6 +29,35 @@
   font-size: 12px;
 }
 
+.data-table th {
+  padding: 0;
+}
+
+.data-table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+}
+
+.data-table th.num .data-table__sort {
+  justify-content: flex-end;
+}
+
+.data-table__sort:hover {
+  color: var(--text);
+}
+
+.data-table__sort-idle {
+  opacity: 0.45;
+}
+
 .data-table tbody tr:last-child td {
   border-bottom: 0;
 }

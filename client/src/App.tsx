@@ -33,7 +33,10 @@ function App() {
 
           {state.status === 'loading' && <LoadingSteps question={state.question} startedAt={state.startedAt} />}
 
-          {state.status === 'success' && <ResultCard question={state.question} result={state.result} />}
+          {state.status === 'success' && (
+            // New result → fresh card (automatic chart type, panels closed)
+            <ResultCard key={resultKey(state.question, state.result.sql.text)} question={state.question} result={state.result} />
+          )}
 
           {state.status === 'error' && (
             <section className="placeholder-result">
@@ -45,6 +48,10 @@ function App() {
       </main>
     </div>
   )
+}
+
+function resultKey(question: string, sql: string): string {
+  return `${question}\u0000${sql}`
 }
 
 export default App
