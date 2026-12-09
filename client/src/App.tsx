@@ -1,5 +1,5 @@
-import { Plus } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { BarChart3, Menu, Plus } from 'lucide-react'
+import { useCallback, useRef, useState } from 'react'
 import type { QueryResult } from './api/types'
 import { selectChart, type ChartType } from './charts/selectChart'
 import { ErrorCard } from './components/ErrorCard'
@@ -17,6 +17,8 @@ function App() {
   const [draft, setDraft] = useState('')
   const { state, ask, show, reset } = useAskQuestion()
   const history = useHistory()
+  const [navOpen, setNavOpen] = useState(false)
+  const closeNav = useCallback(() => setNavOpen(false), [])
   // Results from this session, so revisiting a question doesn't call the AI again.
   const results = useRef(new Map<string, QueryResult>())
 
@@ -33,6 +35,7 @@ function App() {
   }
 
   const pickFromHistory = (entry: HistoryEntry) => {
+    closeNav()
     const cached = results.current.get(entry.question)
     if (cached) {
       setDraft(entry.question)
@@ -43,6 +46,7 @@ function App() {
   }
 
   const newQuestion = () => {
+    closeNav()
     reset()
     setDraft('')
     document.getElementById('question')?.focus()
@@ -50,7 +54,7 @@ function App() {
 
   return (
     <div className="app">
-      <Sidebar>
+      <Sidebar open={navOpen} onClose={closeNav}>
         <button type="button" className="new-question" onClick={newQuestion}>
           <Plus size={15} aria-hidden="true" /> New question
         </button>
@@ -64,6 +68,21 @@ function App() {
       </Sidebar>
 
       <main className="main">
+        <div className="mobile-bar">
+          <button
+            type="button"
+            className="mobile-bar__menu"
+            onClick={() => setNavOpen(true)}
+            aria-label="Open menu"
+            aria-controls="sidebar"
+            aria-expanded={navOpen}
+          >
+            <Menu size={20} />
+          </button>
+          <span className="mobile-bar__brand">
+            <BarChart3 size={16} aria-hidden="true" /> Data Visualizer
+          </span>
+        </div>
         <div className="main__inner">
           {state.status === 'idle' && (
             <header className="intro">

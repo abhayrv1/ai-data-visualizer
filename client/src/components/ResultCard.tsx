@@ -1,7 +1,6 @@
 import { Code, Table2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import type { QueryResult } from '../api/types'
-import { ChartView } from '../charts/ChartView'
 import { describeMeasure, humanize } from '../charts/format'
 import { selectChart, type ChartSpec, type ChartType } from '../charts/selectChart'
 import { ChartTypeSwitcher } from './ChartTypeSwitcher'
@@ -9,6 +8,9 @@ import { DataTable } from './DataTable'
 import { Notice } from './Notice'
 import { SqlView } from './SqlView'
 import './ResultCard.css'
+
+// Recharts is most of the bundle; load it with the first chart, not with the page.
+const ChartView = lazy(() => import('../charts/ChartView').then((m) => ({ default: m.ChartView })))
 
 interface ResultCardProps {
   question: string
@@ -71,7 +73,9 @@ export function ResultCard({ question, result }: ResultCardProps) {
         {type === 'table' ? (
           <DataTable columns={result.columns} rows={result.rows} />
         ) : (
-          <ChartView type={type} spec={spec} rows={result.rows} />
+          <Suspense fallback={<div className="result-card__chart-loading" aria-busy="true" />}>
+            <ChartView type={type} spec={spec} rows={result.rows} />
+          </Suspense>
         )}
       </div>
 

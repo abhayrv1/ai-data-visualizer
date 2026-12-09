@@ -81,12 +81,20 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - Introspection: FKs copied from partitions get Postgres-style names (`payment_customer_id_fkey`).
   - AI: schema text adds a "Relationships" section; prompt documents table refs, automatic joins, new ops, having; 8 new examples (18 total); unanswerable example is now anti-join. Gemini schema: dropped min/maxItems/minimum/maximum (they caused 400 "too many states"); if Gemini still rejects a schema, retry the same model in plain JSON mode.
   - Tests: 186 (join planner, joins/IN/BETWEEN/ILIKE/HAVING/fan-out, integration on live Pagila incl. 18 examples). Live Gemini: 16 new join/advanced questions → 14 correct first try, 2 correctly declined (anti-join, intersection).
-- [ ] **Phase 6 – Frontend:** question box, results area, "show SQL" toggle, chart auto-selection (time+number → line, category+number → bar, few categories → pie, number+number → scatter, else table) with user override, loading/error states, history.
+- [x] **Phase 6 – Frontend** (`/client`, Datawrapper-style; design approved by user, built by Claude):
+  - Layout: sidebar (New question, history, DB status) + centered main column. Plain CSS with tokens in `index.css` (light + dark via `prefers-color-scheme`, one blue accent, `--chart-1..8` palette). ≤820px: sidebar becomes a drawer (menu button, backdrop, Escape).
+  - `api/client.ts` — axios at `/api` (Vite proxies to :5000); `askQuestion` never throws → `{ ok, result } | { ok: false, error: AppError{kind} }`; `api/types.ts` mirrors server responses by hand.
+  - `hooks/useAskQuestion` — one question at a time, aborts the in-flight request (last question wins); `show()` for cached results.
+  - `charts/selectChart.ts` — auto-selection from column metadata: date + numbers → line; ≤6 non-negative count/sum slices → pie (never when the server warns groups overlap); category + numbers ≤50 rows → bar; two numbers, no category → scatter; 1 row → big number; else table. Aggregates are measures, grouped numbers / `*_id` are labels, readable names beat ids. Returns `available` types for the override + a one-line `reason`. 19 Vitest tests.
+  - `charts/ChartView.tsx` (Recharts, lazy-loaded: initial JS 806 kB → 312 kB) — horizontal bars for categories, columns for ordered axes, straight lines, donut + legend with shares, scatter, big numbers. `charts/format.ts` — compact/full numbers, calendar-safe date labels per bucket (parsed from the string, no TZ shift), `describeMeasure` ("Total amount").
+  - Components: `QuestionBox` (auto-grow, Enter/Shift+Enter, inline hint), `ExampleQuestions`, `LoadingSteps` (time-paced pipeline steps; server has no progress events), `ResultCard` (title = question, subtitle = what's measured, `ChartTypeSwitcher` with "Auto", notices for fan-out warnings and row limit, Data/SQL panels, source footer), `DataTable` (sortable, sticky header), `SqlView` (highlighted SQL, `$n` params, intent JSON, copy), `ErrorCard` (title/body/tips/retry per error kind, issues in Details), `HistoryList` + `useHistory` (localStorage, questions + summaries only, guarded; session results cached in memory so reopening doesn't call the AI).
+  - Verified in the browser (desktop + 375px, light + dark): line, pie, bar, unanswerable, fan-out warning, SQL panel, history cache (no extra request), drawer.
+  - `.claude/launch.json` — `api` and `web` dev servers.
 - [ ] **Phase 7 – User DB connections:** connection form + test, pool per connection, cached schema per DB, encrypted credentials (AES-GCM) or session-only, never returned to client; relevant-table selection for large schemas.
 - [ ] **Phase 8 – PDF export:** html2canvas + jsPDF (simple) or Puppeteer server-side (better quality). Include question, chart, SQL, data table.
 - [ ] **Phase 9 – Eval & polish:** 50–100 question benchmark with expected results + accuracy script, clarification responses for ambiguous questions, README with architecture diagram + demo GIF + accuracy number, deploy (Vercel / Render or Railway / Neon).
 
-**Current phase:** Phase 6
+**Current phase:** Phase 7
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.
