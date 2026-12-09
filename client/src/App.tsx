@@ -1,16 +1,52 @@
+import { useState } from 'react'
+import { ExampleQuestions } from './components/ExampleQuestions'
+import { LoadingSteps } from './components/LoadingSteps'
+import { QuestionBox } from './components/QuestionBox'
 import { Sidebar } from './components/Sidebar'
+import { useAskQuestion } from './hooks/useAskQuestion'
 import './App.css'
 
 function App() {
+  const [draft, setDraft] = useState('')
+  const { state, ask } = useAskQuestion()
+
+  const submit = (question: string) => {
+    setDraft(question)
+    void ask(question)
+  }
+
   return (
     <div className="app">
       <Sidebar />
       <main className="main">
         <div className="main__inner">
-          <header className="intro">
-            <h1>Ask your database a question</h1>
-            <p>Plain English in, a chart out. Every query is read-only.</p>
-          </header>
+          {state.status === 'idle' && (
+            <header className="intro">
+              <h1>Ask your database a question</h1>
+              <p>Plain English in, a chart out. Every query is read-only.</p>
+            </header>
+          )}
+
+          <QuestionBox value={draft} onChange={setDraft} onSubmit={submit} busy={state.status === 'loading'} />
+          <ExampleQuestions onPick={submit} compact={state.status !== 'idle'} />
+
+          {state.status === 'loading' && <LoadingSteps question={state.question} startedAt={state.startedAt} />}
+
+          {state.status === 'success' && (
+            <section className="placeholder-result">
+              <h2>{state.question}</h2>
+              <p>
+                {state.result.rowCount} rows · {state.result.columns.map((c) => c.name).join(', ')}
+              </p>
+            </section>
+          )}
+
+          {state.status === 'error' && (
+            <section className="placeholder-result">
+              <h2>{state.question}</h2>
+              <p>{state.error.message}</p>
+            </section>
+          )}
         </div>
       </main>
     </div>
