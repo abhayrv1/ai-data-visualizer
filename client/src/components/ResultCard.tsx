@@ -6,6 +6,7 @@ import { describeMeasure, humanize } from '../charts/format'
 import { selectChart, type ChartSpec, type ChartType } from '../charts/selectChart'
 import { ChartTypeSwitcher } from './ChartTypeSwitcher'
 import { DataTable } from './DataTable'
+import { Notice } from './Notice'
 import { SqlView } from './SqlView'
 import './ResultCard.css'
 
@@ -50,6 +51,21 @@ export function ResultCard({ question, result }: ResultCardProps) {
           onChange={setChosen}
         />
       </header>
+
+      {(result.warnings.length > 0 || result.limitReached) && (
+        <div className="result-card__notices">
+          {result.warnings.map((w) => (
+            <Notice key={w} tone="warning">
+              {w}
+            </Notice>
+          ))}
+          {result.limitReached && (
+            <Notice tone="info">
+              Showing the first {result.rowCount.toLocaleString('en-US')} rows. Ask a narrower question to see the rest.
+            </Notice>
+          )}
+        </div>
+      )}
 
       <div className="result-card__body">
         {type === 'table' ? (

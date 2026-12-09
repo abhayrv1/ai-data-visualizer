@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ErrorCard } from './components/ErrorCard'
 import { ExampleQuestions } from './components/ExampleQuestions'
 import { LoadingSteps } from './components/LoadingSteps'
 import { QuestionBox } from './components/QuestionBox'
@@ -39,10 +40,7 @@ function App() {
           )}
 
           {state.status === 'error' && (
-            <section className="placeholder-result">
-              <h2>{state.question}</h2>
-              <p>{state.error.message}</p>
-            </section>
+            <ErrorCard question={state.question} error={state.error} onRetry={() => void ask(state.question)} />
           )}
         </div>
       </main>

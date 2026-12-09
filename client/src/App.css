@@ -31,15 +31,3 @@
 .intro p {
   color: var(--text-secondary);
 }
-
-/* Temporary result summary until the chart card exists */
-.placeholder-result {
-  padding: 20px 22px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.placeholder-result p {
-  color: var(--text-secondary);
-}
