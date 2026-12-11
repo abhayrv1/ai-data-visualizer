@@ -69,6 +69,32 @@ describe.skipIf(!readOnlyUrl)("connectionService against local PostgreSQL", asyn
     );
   });
 
+  it.skipIf(!process.env.BOOKSTORE_DATABASE_URL)("works with a second, unrelated database (bookstore demo)", async () => {
+    const { connection, summary } = await service.connectDatabase({ connectionString: process.env.BOOKSTORE_DATABASE_URL });
+    expect(summary).toMatchObject({ database: "bookstore_demo", tableCount: 5, relationshipCount: 4, warnings: [] });
+
+    const schema = await connection.getSchema();
+    expect(schema.tables.books.columns.find((c) => c.name === "genre")?.enumValues).toContain("mystery");
+
+    // A join the engine plans itself: order_items → books → authors
+    const result = await runIntent(
+      {
+        table: "order_items",
+        select: [
+          { table: "authors", column: "name", alias: "author" },
+          { column: "quantity", aggregate: "sum", alias: "books_sold" }
+        ],
+        groupBy: [{ table: "authors", column: "name" }],
+        orderBy: [{ field: "books_sold", direction: "desc" }],
+        limit: 5
+      },
+      connection
+    );
+    expect(result.rows).toHaveLength(5);
+    expect(result.sql.text).toContain('JOIN "public"."authors" AS "authors"');
+    await registry.removeConnection(connection.id);
+  });
+
   it.skipIf(!adminUrl)("warns when the login can change data", async () => {
     const summary = await service.testConnection({ connectionString: adminUrl });
     expect(summary.warnings[0]).toContain("superuser");

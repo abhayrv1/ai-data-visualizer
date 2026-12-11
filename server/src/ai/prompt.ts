@@ -25,6 +25,12 @@ const UNANSWERABLE_EXAMPLES = [
   {
     question: "What's the weather in Paris?",
     answer: { unanswerable: "This question is not about the data in this database." }
+  },
+  {
+    // The film-store database has no music data: refuse instead of answering
+    // about films. On another database, the same applies to e.g. "films".
+    question: "Which albums are in the jazz genre?",
+    answer: { unanswerable: "This database has no data about albums or music." }
   }
 ];
 
@@ -76,11 +82,14 @@ A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defau
 11. "Top N" / "most" / "highest" → orderBy desc + limit N. Time series → order by the bucketed column asc. When listing people or things, include a readable name column, not just an id.
 12. Filters are combined with AND. OR between different columns, anti-joins ("never", "without any") and subqueries are not supported: answer "unanswerable".
 13. Prefer answering with a reasonable interpretation over refusing.
+14. If the question is about things this database doesn't contain (e.g. "films" when there is no film data), answer "unanswerable". Never substitute a different, unrelated column or value.
 
 # Database schema
 ${schemaText}
 
 # Examples
+These come from a DIFFERENT sample database (a film rental store). They show the JSON format and how to reason; use only the tables and columns of the schema above.
+
 ${examples}`;
 }
 
