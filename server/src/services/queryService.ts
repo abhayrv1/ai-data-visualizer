@@ -12,7 +12,10 @@ export interface QueryResult {
   columns: OutputColumn[];
   rows: Record<string, unknown>[];
   rowCount: number;
-  /** True when the result hit the LIMIT, so there may be more rows. */
+  /**
+   * True when OUR default row cap cut the result short, so there may be more rows.
+   * A limit the question asked for ("top 10") is the answer, not a truncation.
+   */
   limitReached: boolean;
   /** Caveats about the numbers (e.g. rows counted in several groups after a join). */
   warnings: string[];
@@ -43,7 +46,7 @@ async function executeIntent(
     columns: compiled.columns,
     rows: result.rows,
     rowCount: result.rowCount ?? result.rows.length,
-    limitReached: result.rows.length >= compiled.limit,
+    limitReached: intent.limit === undefined && result.rows.length >= compiled.limit,
     warnings: compiled.warnings,
     durationMs
   };

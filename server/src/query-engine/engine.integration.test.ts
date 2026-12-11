@@ -50,10 +50,17 @@ describe.skipIf(!hasDatabase)("engine against live Pagila", () => {
     expect(typeof counts.rows[0].film_count).toBe("number");
   });
 
+  it("flags results cut off by the default row cap", async () => {
+    const { rows, limitReached } = await runIntent({ table: "rental", select: [{ column: "rental_id" }] });
+    expect(rows).toHaveLength(1000); // 51,805 rentals, capped
+    expect(limitReached).toBe(true);
+  });
+
   it("top-N respects LIMIT and sort order", async () => {
     const { rows, limitReached } = await runIntent(VALID_EXAMPLES[3].intent); // top 10 customers
     expect(rows).toHaveLength(10);
-    expect(limitReached).toBe(true);
+    // "top 10" asked for 10 rows: that is the answer, not a cut-off result
+    expect(limitReached).toBe(false);
     const totals = rows.map((r) => r.total_paid as number);
     expect([...totals].sort((a, b) => b - a)).toEqual(totals);
   });
