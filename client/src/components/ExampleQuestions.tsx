@@ -1,16 +1,17 @@
-import { EXAMPLE_QUESTIONS } from '../lib/exampleQuestions'
 import './ExampleQuestions.css'
 
 interface ExampleQuestionsProps {
+  questions: string[]
   onPick: (question: string) => void
   compact?: boolean
 }
 
-export function ExampleQuestions({ onPick, compact = false }: ExampleQuestionsProps) {
-  const questions = compact ? EXAMPLE_QUESTIONS.slice(0, 3) : EXAMPLE_QUESTIONS
+export function ExampleQuestions({ questions, onPick, compact = false }: ExampleQuestionsProps) {
+  const shown = compact ? questions.slice(0, 3) : questions
+  if (shown.length === 0) return null
   return (
     <div className="examples" role="list" aria-label="Example questions">
-      {questions.map((q) => (
+      {shown.map((q) => (
         <button key={q} type="button" role="listitem" className="examples__chip" onClick={() => onPick(q)}>
           {q}
         </button>

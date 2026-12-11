@@ -15,7 +15,8 @@ import { QuestionBox } from './components/QuestionBox'
 import { ResultCard } from './components/ResultCard'
 import { Sidebar } from './components/Sidebar'
 import { useAskQuestion } from './hooks/useAskQuestion'
-import { useHistory, type HistoryEntry } from './hooks/useHistory'
+import { historyKey, useHistory, type HistoryEntry } from './hooks/useHistory'
+import { useSuggestedQuestions } from './hooks/useSuggestedQuestions'
 import './App.css'
 
 function App() {
@@ -26,7 +27,8 @@ function App() {
   const [draftFor, setDraftFor] = useState({ connectionId: db.active.id, text: '' })
   const draft = draftFor.connectionId === db.active.id ? draftFor.text : ''
   const setDraft = (text: string) => setDraftFor({ connectionId: db.active.id, text })
-  const history = useHistory()
+  const history = useHistory(historyKey(db.active))
+  const suggestions = useSuggestedQuestions(db.active)
   const [navOpen, setNavOpen] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const [justConnected, setJustConnected] = useState<ConnectionSummary | null>(null)
@@ -150,8 +152,14 @@ function App() {
             </header>
           )}
 
-          <QuestionBox value={draft} onChange={setDraft} onSubmit={submit} busy={state.status === 'loading'} />
-          <ExampleQuestions onPick={submit} compact={state.status !== 'idle'} />
+          <QuestionBox
+            value={draft}
+            onChange={setDraft}
+            onSubmit={submit}
+            busy={state.status === 'loading'}
+            placeholder={suggestions[1] ?? suggestions[0]}
+          />
+          <ExampleQuestions questions={suggestions} onPick={submit} compact={state.status !== 'idle'} />
 
           {state.status === 'loading' && <LoadingSteps question={state.question} startedAt={state.startedAt} />}
 

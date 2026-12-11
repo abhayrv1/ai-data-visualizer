@@ -10,9 +10,11 @@ interface QuestionBoxProps {
   onChange: (value: string) => void
   onSubmit: (question: string) => void
   busy: boolean
+  /** An example of a good question for this database. */
+  placeholder?: string
 }
 
-export function QuestionBox({ value, onChange, onSubmit, busy }: QuestionBoxProps) {
+export function QuestionBox({ value, onChange, onSubmit, busy, placeholder = 'Ask a question about your data' }: QuestionBoxProps) {
   const [hint, setHint] = useState<string | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
 
@@ -58,7 +60,7 @@ export function QuestionBox({ value, onChange, onSubmit, busy }: QuestionBoxProp
           rows={1}
           value={value}
           maxLength={MAX_QUESTION_LENGTH}
-          placeholder="Which film category brings in the most revenue?"
+          placeholder={placeholder}
           onChange={(e) => {
             onChange(e.target.value)
             if (hint) setHint(null)
