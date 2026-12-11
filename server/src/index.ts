@@ -11,6 +11,7 @@ import {
   startIdleEviction
 } from "./database/registry";
 import { resolveConnection } from "./middleware/resolveConnection";
+import { connectionRouter } from "./routes/connectionRoutes";
 import { schemaRouter } from "./routes/schemaRoutes";
 import { queryRouter } from "./routes/queryRoutes";
 
@@ -65,6 +66,9 @@ app.use("/api/schema", resolveConnection, schemaRouter);
 
 // Run queries (Phase 3: intent JSON directly; Phase 4: natural-language questions)
 app.use("/api/query", resolveConnection, queryRouter);
+
+// Connect your own database (test, connect, check, disconnect)
+app.use("/api/connections", connectionRouter);
 
 // Start server: verify the DB connection is safe *before* accepting requests.
 async function start() {

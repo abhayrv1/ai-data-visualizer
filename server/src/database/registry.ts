@@ -4,6 +4,7 @@ import { parse as parseConnectionString } from "pg-connection-string";
 import { pool as demoPool } from "./connection";
 import { readOnlyRunner, type RunQuery } from "./readOnly";
 import { createSchemaCache, type GetSchema } from "./schema-cache";
+import type { DatabaseSchema } from "./schema-types";
 
 /*
  * Every database the app can query, keyed by an id.
@@ -53,6 +54,10 @@ export interface DbConnection {
 
 const connections = new Map<string, DbConnection>();
 
+export function assertCapacity(): void {
+  if (userConnectionCount() >= MAX_USER_CONNECTIONS) throw new TooManyConnectionsError();
+}
+
 export class TooManyConnectionsError extends Error {
   constructor() {
     super("Too many open database connections on this server. Try again later.");
@@ -64,7 +69,13 @@ export function labelFor(info: Pick<ConnectionInfo, "user" | "host" | "port" | "
   return `${info.user}@${info.host}:${info.port}/${info.database}`;
 }
 
-function makeConnection(id: string, kind: DbConnection["kind"], pool: Pool, info: ConnectionInfo): DbConnection {
+function makeConnection(
+  id: string,
+  kind: DbConnection["kind"],
+  pool: Pool,
+  info: ConnectionInfo,
+  initialSchema?: DatabaseSchema
+): DbConnection {
   const query = readOnlyRunner(pool);
   const now = Date.now();
   let closing: Promise<void> | null = null;
@@ -74,7 +85,7 @@ function makeConnection(id: string, kind: DbConnection["kind"], pool: Pool, info
     label: labelFor(info),
     info,
     query,
-    getSchema: createSchemaCache(query, info.schemaName),
+    getSchema: createSchemaCache(query, info.schemaName, initialSchema),
     createdAt: now,
     lastUsedAt: now,
     close: () => (closing ??= pool.end())
@@ -97,10 +108,10 @@ export function registerDemoConnection(): DbConnection {
 }
 
 /** Add a user's database. The pool must already be tested (see connectionService). */
-export function registerUserConnection(pool: Pool, info: ConnectionInfo): DbConnection {
+export function registerUserConnection(pool: Pool, info: ConnectionInfo, schema?: DatabaseSchema): DbConnection {
   if (userConnectionCount() >= MAX_USER_CONNECTIONS) throw new TooManyConnectionsError();
   const id = randomBytes(18).toString("base64url");
-  const connection = makeConnection(id, "user", pool, info);
+  const connection = makeConnection(id, "user", pool, info, schema);
   connections.set(id, connection);
   return connection;
 }

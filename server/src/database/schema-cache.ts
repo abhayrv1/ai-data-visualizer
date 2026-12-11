@@ -12,8 +12,9 @@ import type { DatabaseSchema } from "./schema-types";
  */
 export type GetSchema = (options?: { refresh?: boolean }) => Promise<DatabaseSchema>;
 
-export function createSchemaCache(query: RunQuery, schemaName: string): GetSchema {
-  let cached: Promise<DatabaseSchema> | null = null;
+export function createSchemaCache(query: RunQuery, schemaName: string, initial?: DatabaseSchema): GetSchema {
+  // Start from a schema we already read (e.g. while testing a new connection).
+  let cached: Promise<DatabaseSchema> | null = initial ? Promise.resolve(initial) : null;
 
   return (options = {}) => {
     if (!cached || options.refresh) {
