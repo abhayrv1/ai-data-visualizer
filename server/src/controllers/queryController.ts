@@ -4,6 +4,7 @@ import { z } from "zod";
 import { LlmNotConfiguredError, LlmRequestError } from "../ai/llmClient";
 import { UnanswerableQuestionError } from "../ai/questionToIntent";
 import { IntentValidationError } from "../query-engine/errors";
+import { connectionOf } from "../middleware/resolveConnection";
 import { answerQuestion, runIntent } from "../services/queryService";
 
 const QuestionBody = z.strictObject({
@@ -26,7 +27,7 @@ export async function askQuestionHandler(req: Request, res: Response) {
   }
 
   try {
-    const result = await answerQuestion(body.data.question);
+    const result = await answerQuestion(body.data.question, connectionOf(res));
     res.json({ success: true, ...result });
   } catch (error) {
     sendQueryError(res, error);
@@ -42,7 +43,7 @@ export async function askQuestionHandler(req: Request, res: Response) {
  */
 export async function runIntentHandler(req: Request, res: Response) {
   try {
-    const result = await runIntent(req.body);
+    const result = await runIntent(req.body, connectionOf(res));
     res.json({ success: true, ...result });
   } catch (error) {
     sendQueryError(res, error);

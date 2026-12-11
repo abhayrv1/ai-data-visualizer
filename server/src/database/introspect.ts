@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { RunQuery } from "./readOnly";
 import type {
   ColumnCategory,
   ColumnInfo,
@@ -139,11 +139,11 @@ const CONSTRAINTS_SQL = `
    ORDER BY src.relname, con.conname`;
 
 /** Run the catalog queries. Only reads system catalogs; values passed as parameters. */
-export async function readCatalog(pool: Pool, schemaName: string): Promise<RawCatalog> {
+export async function readCatalog(query: RunQuery, schemaName: string): Promise<RawCatalog> {
   const [relations, columns, constraints] = await Promise.all([
-    pool.query<RelationRow>(RELATIONS_SQL, [schemaName]),
-    pool.query<ColumnRow>(COLUMNS_SQL, [schemaName]),
-    pool.query<ConstraintRow>(CONSTRAINTS_SQL, [schemaName])
+    query<RelationRow>(RELATIONS_SQL, [schemaName]),
+    query<ColumnRow>(COLUMNS_SQL, [schemaName]),
+    query<ConstraintRow>(CONSTRAINTS_SQL, [schemaName])
   ]);
 
   return {
@@ -263,9 +263,9 @@ export function buildSchema(
 }
 
 export async function introspectSchema(
-  pool: Pool,
+  query: RunQuery,
   schemaName = "public"
 ): Promise<DatabaseSchema> {
-  const raw = await readCatalog(pool, schemaName);
+  const raw = await readCatalog(query, schemaName);
   return buildSchema(raw, schemaName);
 }

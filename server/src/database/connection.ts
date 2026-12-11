@@ -54,12 +54,12 @@ if (!databaseUrl) {
 // Server-side limit: Postgres cancels the query itself. Kept <= the role's own
 // statement_timeout (5s) so the code documents the limit and still applies on
 // databases we didn't set up (Phase 7: user-supplied connections).
-const STATEMENT_TIMEOUT_MS = 5000;
+export const STATEMENT_TIMEOUT_MS = 5000;
 
 // Client-side safety net: stop waiting if the server/network hangs. Slightly
 // larger than STATEMENT_TIMEOUT_MS so Postgres normally cancels first and we
 // get its clean error (57014) instead of an abandoned, still-running query.
-const QUERY_TIMEOUT_MS = STATEMENT_TIMEOUT_MS + 1000;
+export const QUERY_TIMEOUT_MS = STATEMENT_TIMEOUT_MS + 1000;
 
 export const pool = new Pool({
   connectionString: databaseUrl,

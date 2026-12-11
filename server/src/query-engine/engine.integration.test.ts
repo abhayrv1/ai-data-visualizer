@@ -9,13 +9,16 @@ import { VALID_EXAMPLES } from "./examples";
 const hasDatabase = Boolean(process.env.DATABASE_URL);
 
 describe.skipIf(!hasDatabase)("engine against live Pagila", () => {
-  let runIntent: typeof import("../services/queryService").runIntent;
+  let runIntent: (intent: unknown) => ReturnType<typeof import("../services/queryService").runIntent>;
   let closePool: () => Promise<void>;
 
   beforeAll(async () => {
     // Imported lazily: connection.ts throws at import time without DATABASE_URL.
-    ({ runIntent } = await import("../services/queryService"));
+    const service = await import("../services/queryService");
+    const registry = await import("../database/registry");
     ({ closePool } = await import("../database/connection"));
+    const demo = registry.registerDemoConnection();
+    runIntent = (intent) => service.runIntent(intent, demo);
   });
 
   afterAll(async () => {

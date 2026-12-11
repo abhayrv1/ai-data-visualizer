@@ -1,5 +1,4 @@
-import { pool } from "../database/connection";
-import { getSchema } from "../database/schema-cache";
+import type { DbConnection } from "../database/registry";
 import type { DatabaseSchema } from "../database/schema-types";
 import { getLlmClient, type LlmClient } from "../ai/llmClient";
 import { questionToIntent, type AttemptLog } from "../ai/questionToIntent";
@@ -25,13 +24,17 @@ export interface QuestionResult extends QueryResult {
   llm: { model: string; attempts: AttemptLog[] };
 }
 
-/** Compile a validated intent and run it on the read-only connection. */
-async function executeIntent(intent: QueryIntent, schema: DatabaseSchema): Promise<QueryResult> {
+/** Compile a validated intent and run it read-only on the given database. */
+async function executeIntent(
+  intent: QueryIntent,
+  schema: DatabaseSchema,
+  connection: DbConnection
+): Promise<QueryResult> {
   const compiled = compileIntent(intent, schema);
 
   const started = performance.now();
-  // Runs on the read-only role with statement_timeout (see connection.ts).
-  const result = await pool.query({ text: compiled.text, values: compiled.values });
+  // READ ONLY transaction + statement_timeout, whatever role the connection uses.
+  const result = await connection.query(compiled.text, compiled.values);
   const durationMs = Math.round(performance.now() - started);
 
   return {
@@ -50,10 +53,10 @@ async function executeIntent(intent: QueryIntent, schema: DatabaseSchema): Promi
  * Intent JSON (untrusted) → validated → SQL → rows. No LLM involved.
  * Throws IntentValidationError for bad intents; lets database errors propagate.
  */
-export async function runIntent(rawIntent: unknown): Promise<QueryResult> {
+export async function runIntent(rawIntent: unknown, connection: DbConnection): Promise<QueryResult> {
   const parsed = QueryIntent.safeParse(rawIntent);
   if (!parsed.success) throw IntentValidationError.fromZod(parsed.error);
-  return executeIntent(parsed.data, await getSchema());
+  return executeIntent(parsed.data, await connection.getSchema(), connection);
 }
 
 /**
@@ -64,10 +67,11 @@ export async function runIntent(rawIntent: unknown): Promise<QueryResult> {
  */
 export async function answerQuestion(
   question: string,
+  connection: DbConnection,
   llm: LlmClient = getLlmClient()
 ): Promise<QuestionResult> {
-  const schema = await getSchema();
+  const schema = await connection.getSchema();
   const { intent, attempts, model } = await questionToIntent(question, schema, llm);
-  const result = await executeIntent(intent, schema);
+  const result = await executeIntent(intent, schema, connection);
   return { question, llm: { model, attempts }, ...result };
 }

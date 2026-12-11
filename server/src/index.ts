@@ -3,12 +3,14 @@ import "dotenv/config";
 
 import express from "express";
 import cors from "cors";
+import { assertReadOnlyConnection, closePool } from "./database/connection";
 import {
-  pool,
-  assertReadOnlyConnection,
-  closePool
-} from "./database/connection";
-import { getSchema } from "./database/schema-cache";
+  closeUserConnections,
+  getDemoConnection,
+  registerDemoConnection,
+  startIdleEviction
+} from "./database/registry";
+import { resolveConnection } from "./middleware/resolveConnection";
 import { schemaRouter } from "./routes/schemaRoutes";
 import { queryRouter } from "./routes/queryRoutes";
 
@@ -38,7 +40,7 @@ app.get("/api/health", (_req, res) => {
 // PostgreSQL connection health check
 app.get("/api/database/health", async (_req, res) => {
   try {
-    const result = await pool.query(
+    const result = await getDemoConnection().query<{ database_time: Date }>(
       "SELECT NOW() AS database_time"
     );
 
@@ -58,10 +60,11 @@ app.get("/api/database/health", async (_req, res) => {
 });
 
 // Database schema (tables, columns, keys, relationships)
-app.use("/api/schema", schemaRouter);
+// (X-Connection-Id header picks the database; none = demo)
+app.use("/api/schema", resolveConnection, schemaRouter);
 
 // Run queries (Phase 3: intent JSON directly; Phase 4: natural-language questions)
-app.use("/api/query", queryRouter);
+app.use("/api/query", resolveConnection, queryRouter);
 
 // Start server: verify the DB connection is safe *before* accepting requests.
 async function start() {
@@ -73,13 +76,17 @@ async function start() {
     process.exit(1);
   }
 
+  registerDemoConnection();
+  startIdleEviction();
+
   const server = app.listen(PORT, () => {
     console.log(`AI Data Visualizer API running at http://localhost:${PORT}`);
   });
 
   // Warm the schema cache so the first question doesn't pay for introspection.
   // Not fatal: if it fails, GET /api/schema retries on demand.
-  getSchema()
+  getDemoConnection()
+    .getSchema()
     .then((schema) => {
       const tableCount = Object.keys(schema.tables).length;
       console.log(
@@ -106,6 +113,7 @@ async function start() {
     }, 10_000).unref();
 
     server.close(async () => {
+      await closeUserConnections();
       await closePool();
       console.log("Shutdown complete");
       process.exit(0);
