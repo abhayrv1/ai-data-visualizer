@@ -1,6 +1,11 @@
 import { BarChart3, Menu, Plus } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
-import type { QueryResult } from './api/types'
+import type { ConnectionSummary, PublicConnection, QueryResult } from './api/types'
+import { ConnectDialog } from './components/ConnectDialog'
+import { ConnectionPicker } from './components/ConnectionPicker'
+import { Notice } from './components/Notice'
+import { useConnections } from './hooks/useConnections'
+import { useConnectionStatus } from './hooks/useConnectionStatus'
 import { selectChart, type ChartType } from './charts/selectChart'
 import { ErrorCard } from './components/ErrorCard'
 import { ExampleQuestions } from './components/ExampleQuestions'
@@ -14,29 +19,47 @@ import { useHistory, type HistoryEntry } from './hooks/useHistory'
 import './App.css'
 
 function App() {
-  const [draft, setDraft] = useState('')
-  const { state, ask, show, reset } = useAskQuestion()
+  const db = useConnections()
+  const status = useConnectionStatus(db.active.id, db.forget)
+  // Answers and the draft belong to the active database: switching shows a clean slate.
+  const { state, ask, show, reset } = useAskQuestion(db.active.id)
+  const [draftFor, setDraftFor] = useState({ connectionId: db.active.id, text: '' })
+  const draft = draftFor.connectionId === db.active.id ? draftFor.text : ''
+  const setDraft = (text: string) => setDraftFor({ connectionId: db.active.id, text })
   const history = useHistory()
   const [navOpen, setNavOpen] = useState(false)
+  const [connecting, setConnecting] = useState(false)
+  const [justConnected, setJustConnected] = useState<ConnectionSummary | null>(null)
   const closeNav = useCallback(() => setNavOpen(false), [])
   // Results from this session, so revisiting a question doesn't call the AI again.
+  // Keyed by database + question: the same question means different things per database.
   const results = useRef(new Map<string, QueryResult>())
+  const cacheKey = (question: string) => `${db.active.id}\u0000${question}`
 
   const submit = async (question: string) => {
     setDraft(question)
     const next = await ask(question)
 
     if (next.status === 'success') {
-      results.current.set(question, next.result)
+      results.current.set(cacheKey(question), next.result)
       history.record({ question, outcome: 'ok', summary: summarize(next.result) })
+    } else if (next.status === 'error' && next.error.kind === 'connection_not_found') {
+      db.forget(db.active.id) // server closed it: back to the demo, user is told
     } else if (next.status === 'error' && next.error.kind !== 'cancelled' && next.error.kind !== 'network') {
       history.record({ question, outcome: next.error.kind === 'unanswerable' ? 'unanswerable' : 'error' })
     }
   }
 
+  const onConnected = (connection: PublicConnection, summary: ConnectionSummary) => {
+    setConnecting(false)
+    closeNav()
+    db.add(connection)
+    setJustConnected(summary)
+  }
+
   const pickFromHistory = (entry: HistoryEntry) => {
     closeNav()
-    const cached = results.current.get(entry.question)
+    const cached = results.current.get(cacheKey(entry.question))
     if (cached) {
       setDraft(entry.question)
       show(entry.question, cached)
@@ -54,7 +77,17 @@ function App() {
 
   return (
     <div className="app">
-      <Sidebar open={navOpen} onClose={closeNav}>
+      <Sidebar status={status} open={navOpen} onClose={closeNav}>
+        <ConnectionPicker
+          connections={db.connections}
+          active={db.active}
+          onSelect={(id) => {
+            setJustConnected(null)
+            db.select(id)
+          }}
+          onRemove={(id) => void db.remove(id)}
+          onConnectNew={() => setConnecting(true)}
+        />
         <button type="button" className="new-question" onClick={newQuestion}>
           <Plus size={15} aria-hidden="true" /> New question
         </button>
@@ -84,10 +117,36 @@ function App() {
           </span>
         </div>
         <div className="main__inner">
+          {db.expired.length > 0 && (
+            <Notice tone="info">
+              The connection to {db.expired.join(', ')} was closed (the server restarted or it was idle). You're back on the
+              sample database.{' '}
+              <button type="button" className="link-button" onClick={() => { db.dismissExpired(); setConnecting(true) }}>
+                Connect again
+              </button>
+            </Notice>
+          )}
+          {justConnected && db.active.kind === 'user' && (
+            <Notice tone="info">
+              Connected to <strong>{justConnected.database}</strong>: {justConnected.tableCount}{' '}
+              {justConnected.tableCount === 1 ? 'table' : 'tables'}, {justConnected.relationshipCount} relationships. Ask it
+              anything.
+            </Notice>
+          )}
+          {justConnected?.warnings.map((w) => (
+            <Notice key={w} tone="warning">
+              {w}
+            </Notice>
+          ))}
+
           {state.status === 'idle' && (
             <header className="intro">
               <h1>Ask your database a question</h1>
-              <p>Plain English in, a chart out. Every query is read-only.</p>
+              <p>
+                {db.active.kind === 'demo'
+                  ? 'Plain English in, a chart out. Every query is read-only.'
+                  : `Asking ${db.active.database}. Plain English in, a chart out. Every query is read-only.`}
+              </p>
             </header>
           )}
 
@@ -106,6 +165,8 @@ function App() {
           )}
         </div>
       </main>
+
+      {connecting && <ConnectDialog onClose={() => setConnecting(false)} onConnected={onConnected} />}
     </div>
   )
 }

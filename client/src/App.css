@@ -56,6 +56,18 @@
   display: none;
 }
 
+/* A button that reads as a link inside a sentence */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* Tablets and phones: one column, sidebar becomes a drawer (see Sidebar.css) */
 @media (max-width: 820px) {
   .app {

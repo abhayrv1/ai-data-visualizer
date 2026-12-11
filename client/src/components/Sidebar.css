@@ -120,7 +120,8 @@
   background: var(--success);
 }
 
-.status-dot--offline {
+.status-dot--offline,
+.status-dot--closed {
   background: var(--danger-text);
 }
 

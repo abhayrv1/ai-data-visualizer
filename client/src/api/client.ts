@@ -1,5 +1,13 @@
 import axios, { AxiosError } from 'axios'
-import type { ApiErrorBody, IntentIssue, QueryResult } from './types'
+import type {
+  ApiErrorBody,
+  ConnectionInput,
+  ConnectionSummary,
+  DatabaseSchema,
+  IntentIssue,
+  PublicConnection,
+  QueryResult,
+} from './types'
 
 /**
  * Same-origin "/api": in development Vite proxies it to Express (vite.config.ts),
@@ -11,6 +19,26 @@ const http = axios.create({
   timeout: 60_000,
 })
 
+export const DEMO_CONNECTION_ID = 'demo'
+
+/*
+ * Which database requests go to. Set by useConnections; sent as X-Connection-Id
+ * on every request (none = the demo database).
+ */
+let activeConnectionId: string = DEMO_CONNECTION_ID
+
+export function setActiveConnectionId(id: string) {
+  activeConnectionId = id
+}
+
+http.interceptors.request.use((config) => {
+  // A request may name its connection explicitly (checking a saved one).
+  if (!config.headers.has('X-Connection-Id') && activeConnectionId !== DEMO_CONNECTION_ID) {
+    config.headers.set('X-Connection-Id', activeConnectionId)
+  }
+  return config
+})
+
 /** Everything that can go wrong, as one small set the UI knows how to show. */
 export type AppErrorKind =
   | 'unanswerable' // the model said this question can't be answered here
@@ -19,6 +47,12 @@ export type AppErrorKind =
   | 'llm_error' // Gemini failed (quota, overload...)
   | 'timeout' // the SQL query hit statement_timeout
   | 'query_failed' // database error
+  | 'connection_not_found' // the database connection was closed (server restart, idle)
+  | 'invalid_connection' // connection form input is wrong
+  | 'connection_failed' // couldn't log in / reach the database
+  | 'host_not_allowed' // SSRF guard refused the host
+  | 'too_many_connections'
+  | 'rate_limited'
   | 'bad_request' // our request was malformed (e.g. question too short)
   | 'network' // server unreachable
   | 'cancelled' // the user asked something else before this finished
@@ -31,7 +65,8 @@ export interface AppError {
   issues?: IntentIssue[]
 }
 
-export type AskOutcome = { ok: true; result: QueryResult } | { ok: false; error: AppError }
+export type Outcome<T> = { ok: true; result: T } | { ok: false; error: AppError }
+export type AskOutcome = Outcome<QueryResult>
 
 const KNOWN_CODES = new Set<AppErrorKind>([
   'unanswerable',
@@ -40,26 +75,65 @@ const KNOWN_CODES = new Set<AppErrorKind>([
   'llm_error',
   'timeout',
   'query_failed',
+  'connection_not_found',
+  'invalid_connection',
+  'connection_failed',
+  'host_not_allowed',
+  'too_many_connections',
+  'rate_limited',
 ])
 
-/** Ask a question in English. Never throws: errors come back as `{ ok: false }`. */
-export async function askQuestion(question: string, signal?: AbortSignal): Promise<AskOutcome> {
+/** Wrap a request so it never throws: errors come back as `{ ok: false }`. */
+async function attempt<T>(request: () => Promise<T>): Promise<Outcome<T>> {
   try {
-    const { data } = await http.post<QueryResult & { success: true }>('/query', { question }, { signal })
-    return { ok: true, result: data }
+    return { ok: true, result: await request() }
   } catch (error) {
     return { ok: false, error: toAppError(error) }
   }
 }
 
-/** Is the API up and can it reach the database? */
-export async function checkHealth(signal?: AbortSignal): Promise<boolean> {
-  try {
-    const { data } = await http.get<{ success: boolean }>('/database/health', { signal, timeout: 5000 })
-    return data.success === true
-  } catch {
-    return false
-  }
+/** Ask a question in English about the active database. */
+export function askQuestion(question: string, signal?: AbortSignal): Promise<AskOutcome> {
+  return attempt(async () => (await http.post<QueryResult>('/query', { question }, { signal })).data)
+}
+
+/** Check connection details without keeping the connection. */
+export function testConnection(input: ConnectionInput): Promise<Outcome<ConnectionSummary>> {
+  return attempt(async () => (await http.post<{ summary: ConnectionSummary }>('/connections/test', input)).data.summary)
+}
+
+/** Connect a database; the returned id goes in X-Connection-Id. */
+export function createConnection(
+  input: ConnectionInput,
+): Promise<Outcome<{ connection: PublicConnection; summary: ConnectionSummary }>> {
+  return attempt(async () => {
+    const { data } = await http.post<{ connection: PublicConnection; summary: ConnectionSummary }>('/connections', input)
+    return { connection: data.connection, summary: data.summary }
+  })
+}
+
+export interface ConnectionCheck {
+  connection: PublicConnection
+  tableCount: number
+  viewCount: number
+}
+
+/** Is this connection still open on the server? */
+export function checkConnection(id: string, signal?: AbortSignal): Promise<Outcome<ConnectionCheck>> {
+  return attempt(async () => {
+    const headers = id === DEMO_CONNECTION_ID ? {} : { 'X-Connection-Id': id }
+    return (await http.get<ConnectionCheck>('/connections/current', { headers, signal, timeout: 8000 })).data
+  })
+}
+
+/** Close a connection on the server. */
+export function deleteConnection(id: string): Promise<Outcome<unknown>> {
+  return attempt(async () => (await http.delete('/connections/current', { headers: { 'X-Connection-Id': id } })).data)
+}
+
+/** Schema of the active database (for suggested questions). */
+export function fetchSchema(signal?: AbortSignal): Promise<Outcome<DatabaseSchema>> {
+  return attempt(async () => (await http.get<{ schema: DatabaseSchema }>('/schema', { signal })).data.schema)
 }
 
 function toAppError(error: unknown): AppError {

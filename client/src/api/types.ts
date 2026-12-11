@@ -46,6 +46,59 @@ export interface QueryResult {
   durationMs: number
 }
 
+// ---------- database connections ----------
+
+/** What the server shows about a connection (never the password). */
+export interface PublicConnection {
+  id: string
+  kind: 'demo' | 'user'
+  /** "user@host:port/database" or "Sample database (Pagila)" */
+  label: string
+  database: string
+  schemaName: string
+}
+
+export type SslMode = 'auto' | 'disable' | 'require' | 'verify-full'
+
+/** Body of POST /api/connections(/test): form fields or a connection string. */
+export type ConnectionInput =
+  | { host: string; port: number; database: string; user: string; password: string; ssl: SslMode; schema: string }
+  | { connectionString: string; ssl: SslMode; schema: string }
+
+export interface ConnectionSummary {
+  database: string
+  user: string
+  host: string
+  port: number
+  schemaName: string
+  serverVersion: string
+  tableCount: number
+  viewCount: number
+  relationshipCount: number
+  warnings: string[]
+}
+
+// ---------- schema (subset the client uses) ----------
+
+export interface SchemaColumn {
+  name: string
+  category: ColumnCategory
+  isPrimaryKey: boolean
+}
+
+export interface SchemaTable {
+  name: string
+  kind: 'table' | 'view' | 'materialized_view'
+  estimatedRows: number
+  columns: SchemaColumn[]
+}
+
+export interface DatabaseSchema {
+  schemaName: string
+  tables: Record<string, SchemaTable>
+  relationships: { fromTable: string; toTable: string }[]
+}
+
 /** Error body (4xx/5xx) of POST /api/query */
 export interface ApiErrorBody {
   success: false

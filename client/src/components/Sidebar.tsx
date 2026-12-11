@@ -1,17 +1,18 @@
 import { BarChart3, X } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
-import { useConnectionStatus } from '../hooks/useConnectionStatus'
+import type { ConnectionStatus } from '../hooks/useConnectionStatus'
 import './Sidebar.css'
 
 interface SidebarProps {
   children?: ReactNode
+  /** Status of the active database, shown in the footer. */
+  status: ConnectionStatus
   /** Narrow screens only: the sidebar is a drawer that slides in. */
   open: boolean
   onClose: () => void
 }
 
-export function Sidebar({ children, open, onClose }: SidebarProps) {
-  const status = useConnectionStatus()
+export function Sidebar({ children, status, open, onClose }: SidebarProps) {
 
   // Escape closes the drawer.
   useEffect(() => {
@@ -46,14 +47,16 @@ export function Sidebar({ children, open, onClose }: SidebarProps) {
   )
 }
 
-const statusLabel = {
+const statusLabel: Record<ConnectionStatus, string> = {
   checking: 'Connecting…',
   online: 'Database connected',
-  offline: 'Server offline',
-} as const
+  offline: 'Database not responding',
+  closed: 'Connection closed',
+}
 
-const statusTitle = {
-  checking: 'Checking the API and database',
-  online: 'The API is running and can reach PostgreSQL',
-  offline: 'The API or the database is not reachable',
-} as const
+const statusTitle: Record<ConnectionStatus, string> = {
+  checking: 'Checking the database',
+  online: 'The API is running and can reach this database',
+  offline: 'The API or this database is not reachable',
+  closed: 'The server closed this connection; connect again',
+}
