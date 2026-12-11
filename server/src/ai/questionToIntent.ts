@@ -6,6 +6,7 @@ import type { LlmClient, LlmMessage } from "./llmClient";
 import { buildRetryMessage, buildSystemPrompt, buildUserMessage } from "./prompt";
 import { dropNulls, LlmResponse, llmResponseJsonSchema } from "./responseSchema";
 import { schemaToText } from "./schemaToText";
+import { selectRelevantTables } from "./selectTables";
 
 /*
  * Question → validated QueryIntent.
@@ -53,7 +54,14 @@ export async function questionToIntent(
   llm: LlmClient,
   now: Date = new Date()
 ): Promise<QuestionToIntentResult> {
-  const system = buildSystemPrompt(schemaToText(schema), now);
+  // Big schemas: only the tables related to the question go into the prompt.
+  const tables = selectRelevantTables(schema, question);
+  const total = Object.keys(schema.tables).length;
+  const note =
+    tables.length < total
+      ? `(Showing the ${tables.length} of ${total} tables most related to this question. If it needs a table not shown here, answer "unanswerable".)\n\n`
+      : "";
+  const system = buildSystemPrompt(note + schemaToText(schema, { tables }), now);
   const jsonSchema = llmResponseJsonSchema();
   const messages: LlmMessage[] = [{ role: "user", text: buildUserMessage(question) }];
   const attempts: AttemptLog[] = [];
