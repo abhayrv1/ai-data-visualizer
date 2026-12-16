@@ -25,7 +25,7 @@ import './ChartView.css'
  * single series, a muted palette for several, values formatted for reading.
  * Colors are CSS variables, so dark mode needs no code here.
  */
-const SERIES_COLORS =Array.from({ length: 8 }, (_, i) => `var(--chart-${i + 1})`)
+const SERIES_COLORS = Array.from({ length: 8 }, (_, i) => `var(--chart-${i + 1})`)
 
 const AXIS_TICK = { fill: 'var(--chart-axis)', fontSize: 12 }
 const TOOLTIP_PROPS = {
@@ -45,6 +45,17 @@ interface ChartViewProps {
   type: Exclude<ChartType, 'table'>
   spec: ChartSpec
   rows: Row[]
+  /**
+   * Drawn off-screen for the PDF: no animation (the snapshot would catch bars
+   * half-grown) and no tooltips.
+   */
+  forExport?: boolean
+}
+
+interface ViewProps {
+  spec: ChartSpec
+  rows: Row[]
+  animate: boolean
 }
 
 interface Datum {
@@ -52,16 +63,17 @@ interface Datum {
   [measure: string]: unknown
 }
 
-export function ChartView({ type, spec, rows }: ChartViewProps) {
+export function ChartView({ type, spec, rows, forExport = false }: ChartViewProps) {
+  const animate = !forExport
   switch (type) {
     case 'bar':
-      return <BarView spec={spec} rows={rows} />
+      return <BarView spec={spec} rows={rows} animate={animate} />
     case 'line':
-      return <LineView spec={spec} rows={rows} />
+      return <LineView spec={spec} rows={rows} animate={animate} />
     case 'pie':
-      return <PieView spec={spec} rows={rows} />
+      return <PieView spec={spec} rows={rows} animate={animate} />
     case 'scatter':
-      return <ScatterView spec={spec} rows={rows} />
+      return <ScatterView spec={spec} rows={rows} animate={animate} />
     case 'number':
       return <NumberView spec={spec} rows={rows} />
   }
@@ -84,7 +96,7 @@ const tooltipValue = (value: unknown, name: unknown): [string, string] => [forma
 
 // ---------- bar ----------
 
-function BarView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
+function BarView({ spec, rows, animate }: ViewProps) {
   // Ordered x axes (dates, years) read left → right as columns; categories read
   // best as horizontal bars with the label on the left, like Datawrapper.
   const ordered = Boolean(spec.time) || spec.dimensions.some((d) => d.category === 'number' && !isIdLike(d))
@@ -98,10 +110,10 @@ function BarView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
           <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
           <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: 'var(--chart-grid)' }} minTickGap={12} />
           <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} tickFormatter={formatCompact} width={48} />
-          <Tooltip {...TOOLTIP_PROPS} formatter={tooltipValue} />
+          {animate && <Tooltip {...TOOLTIP_PROPS} formatter={tooltipValue} />}
           <SeriesLegend spec={spec} />
           {spec.measures.map((m, i) => (
-            <Bar key={m.name} dataKey={m.name} name={describeMeasure(m)} fill={SERIES_COLORS[i]} radius={[2, 2, 0, 0]} maxBarSize={48} />
+            <Bar key={m.name} dataKey={m.name} name={describeMeasure(m)} fill={SERIES_COLORS[i]} radius={[2, 2, 0, 0]} maxBarSize={48} isAnimationActive={animate} />
           ))}
         </BarChart>
       </ResponsiveContainer>
@@ -129,10 +141,10 @@ function BarView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
           axisLine={{ stroke: 'var(--chart-grid)' }}
           interval={0}
         />
-        <Tooltip {...TOOLTIP_PROPS} formatter={tooltipValue} />
+        {animate && <Tooltip {...TOOLTIP_PROPS} formatter={tooltipValue} />}
         <SeriesLegend spec={spec} />
         {spec.measures.map((m, i) => (
-          <Bar key={m.name} dataKey={m.name} name={describeMeasure(m)} fill={SERIES_COLORS[i]} radius={[0, 2, 2, 0]} maxBarSize={22} />
+          <Bar key={m.name} dataKey={m.name} name={describeMeasure(m)} fill={SERIES_COLORS[i]} radius={[0, 2, 2, 0]} maxBarSize={22} isAnimationActive={animate} />
         ))}
       </BarChart>
     </ResponsiveContainer>
@@ -141,7 +153,7 @@ function BarView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
 
 // ---------- line ----------
 
-function LineView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
+function LineView({ spec, rows, animate }: ViewProps) {
   const x = spec.time ?? spec.dimensions.find((d) => d.category === 'number') ?? spec.labelColumns[0]
   // Time must run left → right even if the question sorted differently.
   const sorted = [...rows].sort((a, b) => String(a[x.name]).localeCompare(String(b[x.name]), 'en', { numeric: true }))
@@ -158,7 +170,7 @@ function LineView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
         <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
         <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={{ stroke: 'var(--chart-grid)' }} minTickGap={24} />
         <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} tickFormatter={formatCompact} width={48} />
-        <Tooltip {...TOOLTIP_PROPS} cursor={{ stroke: 'var(--border-strong)' }} formatter={tooltipValue} />
+        {animate && <Tooltip {...TOOLTIP_PROPS} cursor={{ stroke: 'var(--border-strong)' }} formatter={tooltipValue} />}
         <SeriesLegend spec={spec} />
         {spec.measures.map((m, i) => (
           <Line
@@ -170,6 +182,7 @@ function LineView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
             strokeWidth={2}
             dot={showDots ? { r: 3, fill: SERIES_COLORS[i], strokeWidth: 0 } : false}
             activeDot={{ r: 4 }}
+            isAnimationActive={animate}
           />
         ))}
       </LineChart>
@@ -179,7 +192,7 @@ function LineView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
 
 // ---------- pie (donut) ----------
 
-function PieView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
+function PieView({ spec, rows, animate }: ViewProps) {
   const measure = spec.measures[0]
   const data = toData(spec, rows)
   const total = data.reduce((acc, d) => acc + (Number(d[measure.name]) || 0), 0)
@@ -203,7 +216,7 @@ function PieView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
               <Cell key={d.label} fill={SERIES_COLORS[i % SERIES_COLORS.length]} />
             ))}
           </Pie>
-          <Tooltip {...TOOLTIP_PROPS} formatter={(v, name) => [`${formatNumber(v)} (${percent(Number(v), total)})`, String(name)]} />
+          {animate && <Tooltip {...TOOLTIP_PROPS} formatter={(v, name) => [`${formatNumber(v)} (${percent(Number(v), total)})`, String(name)]} />}
         </PieChart>
       </ResponsiveContainer>
       <ul className="pie__legend">
@@ -226,7 +239,7 @@ function percent(value: number, total: number): string {
 
 // ---------- scatter ----------
 
-function ScatterView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
+function ScatterView({ spec, rows, animate }: ViewProps) {
   const numeric = [...spec.dimensions.filter((d) => d.category === 'number' && !isIdLike(d)), ...spec.measures]
   const [x, y] = numeric
   const label = spec.labelColumns.filter((c) => c.category !== 'number')
@@ -261,8 +274,8 @@ function ScatterView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
           tickFormatter={formatCompact}
           width={48}
         />
-        <Tooltip {...TOOLTIP_PROPS} cursor={{ strokeDasharray: '3 3' }} formatter={tooltipValue} />
-        <Scatter data={data} fill={SERIES_COLORS[0]} fillOpacity={0.7} />
+        {animate && <Tooltip {...TOOLTIP_PROPS} cursor={{ strokeDasharray: '3 3' }} formatter={tooltipValue} />}
+        <Scatter data={data} fill={SERIES_COLORS[0]} fillOpacity={0.7} isAnimationActive={animate} />
       </ScatterChart>
     </ResponsiveContainer>
   )
