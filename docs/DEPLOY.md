@@ -4,7 +4,7 @@ Three free services, one per layer:
 
 | Layer | Service | Why this one |
 |---|---|---|
-| Database | **Neon** (Postgres 17) | Real Postgres with `pg_catalog`, roles and `ALTER ROLE ... SET`, which the read-only setup needs. Free tier sleeps when idle and wakes in about a second. |
+| Database | **Neon** (serverless Postgres) | Real Postgres with `pg_catalog`, roles and `ALTER ROLE ... SET`, which the read-only setup needs. The free tier suspends when idle and resumes on the next connection. |
 | API | **Render** web service | Runs a long-lived Node process (connection pools, schema cache, in-memory rate limits). Serverless functions would reopen database pools on every cold start. |
 | Frontend | **Vercel** | Static Vite build on a CDN. Its rewrite forwards `/api/*` to Render, so the browser only talks to one domain: no CORS setup, and the `X-Connection-Id` header just works. |
 
@@ -22,7 +22,7 @@ browser ──► vercel.app (static React)  ── /api/* rewrite ──►  on
    psql "<neon owner url>" -f pagila-schema.sql
    psql "<neon owner url>" -f pagila-data.sql
    ```
-   Neon has pgvector, so `film_embedding` loads too (it was skipped locally).
+   `film_embedding` needs the pgvector extension; enable it in Neon (`CREATE EXTENSION vector`) or skip that table, as the local setup did.
 3. Create the read-only role the app uses:
    ```powershell
    psql "<neon owner url>" -v ro_password='<a long random password>' -f server/db/setup/readonly-role.sql
@@ -48,7 +48,7 @@ What `render.yaml` sets:
 - `TRUST_PROXY=1`: rate limits use the visitor's IP instead of Render's proxy address.
 - Build = `esbuild` bundle (`dist/index.js`, about 90 kB). Start = plain `node`, no TypeScript tooling at runtime.
 
-Free-tier note: the service sleeps after 15 minutes without traffic, and the first request then takes about 50 seconds.
+Free-tier note: the service sleeps after a period without traffic, and the first request then waits while it starts (up to about a minute).
 The client's 60-second timeout covers that. A paid instance, or a ping every 10 minutes, avoids it.
 
 ## 3. Frontend on Vercel

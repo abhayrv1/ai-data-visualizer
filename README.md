@@ -1,0 +1,136 @@
+# AI Data Visualizer
+
+Ask a PostgreSQL database a question in plain English and get a chart back, a Datawrapper-style chart you can download as a PDF.
+
+![Demo: a question becomes a line chart, then a donut chart with its SQL, then a clarifying question](docs/images/demo.gif)
+
+**97.7% execution accuracy (84 of 86 held-out questions) on the benchmark in [`server/eval`](server/eval/RESULTS.md), median 1.9 s per question.**
+
+The AI never writes SQL. Gemini turns the question into a small JSON "query intent". The server then validates it against the real schema, and a hand-written compiler turns it into parameterized SQL that runs in a read-only transaction. An answer is either correct or refused, never an injected query.
+
+## How a question becomes a chart
+
+```mermaid
+flowchart LR
+    Q["Question<br/>(English)"] --> P["Prompt<br/>schema + rules + examples"]
+    P --> G["Gemini<br/>structured JSON output"]
+    G --> Z{"Zod shape<br/>+ schema validator"}
+    Z -- "invalid: send exact errors, retry once" --> G
+    Z -- "unanswerable / ambiguous" --> U["Refusal or<br/>clarifying question"]
+    Z -- valid intent --> J["Join planner<br/>BFS over foreign keys"]
+    J --> C["SQL compiler<br/>whitelisted identifiers<br/>$1 parameters"]
+    C --> R[("PostgreSQL<br/>BEGIN READ ONLY<br/>5 s timeout · row cap")]
+    R --> S["Chart selection<br/>from column types"]
+    S --> V["Recharts<br/>+ vector PDF"]
+```
+
+1. **Schema introspection** reads `pg_catalog` once per database: tables, columns, types, enum values, primary and foreign keys, and partitions rolled up to their parent table. Large schemas send only the tables related to the question.
+2. **The LLM returns intent JSON, not SQL.** It looks like `{ table, select[{column, aggregate, bucket}], filters, groupBy, having, orderBy, limit }`, and Gemini's structured output constrains it to that shape. The model can also answer `unanswerable` or `clarify`.
+3. **Validation**: Zod checks the shape, then a validator checks the meaning. Every table and column must exist, types must fit the operation (no `sum` of text, no date buckets on numbers), and filter values must fit the column. If anything fails, the exact errors ("column `titel` does not exist, did you mean `title`?") go back to the model for **one** retry.
+4. **The join planner** runs a breadth-first search over the foreign-key graph to connect the tables the intent mentions. It warns about fan-out: when one film has 3 categories, its revenue is counted in 3 groups.
+5. **The compiler** writes values only as `$n` parameters. Identifiers come only from the introspected schema and are always quoted, and keywords come from fixed lookup tables. Every query has a `LIMIT`.
+6. **Execution** wraps every query in `BEGIN READ ONLY` with `SET LOCAL statement_timeout`, so even a superuser login cannot write. That holds for user-connected databases too.
+7. **The client picks a chart** from the result's column metadata: date + number → line, a few shares → donut, category + number → bar, two numbers → scatter, one row → big number. The user can switch types, see the data and SQL, and export a PDF.
+
+## Accuracy benchmark
+
+`npm run eval` (in `server/`) sends **86 held-out questions** through the full pipeline and compares the **result rows** with hand-checked reference SQL. This is execution accuracy, the metric of text-to-SQL benchmarks like Spider. Column names, column order and extra columns don't matter; numbers do.
+
+| Category | Questions | Passed |
+|---|---|---|
+| Simple (one table) | 15 | 15 |
+| Dates (buckets, ranges) | 10 | 10 |
+| Joins (up to 5 tables) | 15 | 15 |
+| Filters (IN, BETWEEN, text search, nulls) | 10 | 9 |
+| Ranking (top-N, HAVING) | 10 | 10 |
+| Second database (bookstore) | 12 | 12 |
+| Must refuse | 9 | 8 |
+| Must ask a clarifying question | 5 | 5 |
+| **Total** | **86** | **84 (97.7%)** |
+
+The first full run scored **81/86 (94.2%)**. Of its five failures, one was my grader being too strict: it rejected a correct answer that used the `customer_list` view's full-name column. Another came from a missing prompt rule: asked for a ratio, the AI returned the parts instead of saying arithmetic isn't supported. After fixing those two, a full rerun scored 84/86. One earlier failure passed on the rerun without a related change, so expect a point or two of variation between runs. The remaining failures are real: "How many films are rated G or PG?" got a count per rating instead of one total, and the bookstore answered "films rated PG" with books instead of refusing. Both runs are kept in [`server/eval/history`](server/eval/history).
+
+The questions cover two databases (Pagila, a film-rental store, and a generated bookstore), joins up to 5 tables, date buckets and ranges, `IN` / `BETWEEN` / text search, `HAVING` and top-N. They also include questions the app must **refuse** (anti-joins, arithmetic, off-topic, prompt injection, film questions asked of the bookstore) and ambiguous questions it must **ask about**. None of them appears in the prompt's examples. Full results are in [eval/RESULTS.md](server/eval/RESULTS.md).
+
+## Security
+
+| Risk | Defence |
+|---|---|
+| SQL injection | The LLM can't write SQL. Values are always `$n` parameters, and identifiers are whitelisted against the introspected schema and quoted. |
+| Writes or DDL | Every query runs in `BEGIN READ ONLY`. The demo database also uses a SELECT-only role, and the server refuses to start with a role that can write. |
+| Runaway queries | `statement_timeout` 5 s per transaction and a 1,000-row cap |
+| Prompt injection | The question is passed as delimited data, and the output is schema-constrained JSON. The worst case is a wrong chart, never a destructive query. |
+| SSRF via "Connect a database" | Every resolved address is checked. Cloud metadata and link-local addresses are always blocked, and private ranges are blocked in production. |
+| Credential leaks | User database passwords live only in server memory. They are never logged, stored or sent back, and the browser only keeps a random connection id. |
+| Abuse | Per-IP rate limit on connection attempts, and idle connections close after 2 hours |
+
+## Features
+
+- Plain-English questions over the sample database or **your own PostgreSQL** (connection form or connection string, SSL modes, schema choice, a test before connecting, warnings if the login can write)
+- Automatic joins, date buckets (day to year), filters, `HAVING`, top-N, fan-out warnings
+- **Clarifying questions** for ambiguous asks ("most valuable customers": by money or by rentals?), shown as one-click options
+- Auto-selected charts (line, bar, donut, scatter, big number, table) with manual override, data table and SQL view
+- **PDF export** with a vector chart, full data table and SQL, built in the browser
+- History per database, suggested questions generated from the schema, light and dark themes, mobile layout
+
+<p>
+  <img src="docs/images/sql-panel.png" width="49%" alt="Donut chart of films per rating with the generated SQL and its parameters">
+  <img src="docs/images/bar-chart-dark.png" width="49%" alt="Bar chart of revenue per category in dark mode, with a fan-out warning">
+</p>
+<p>
+  <img src="docs/images/clarify.png" width="49%" alt="Clarifying question with two suggested questions">
+  <img src="docs/images/line-chart.png" width="49%" alt="Line chart of revenue per month">
+</p>
+
+## Tech stack
+
+- **Client:** React 19, Vite, TypeScript, Recharts, jsPDF + svg2pdf.js, axios
+- **Server:** Node, Express 5, TypeScript, `pg`, Zod 4, `@google/genai` (Gemini with a model fallback chain)
+- **Tests:** Vitest. The server suite runs 270 tests, including integration tests on a live Postgres; the client suite runs 48.
+
+## Run it locally
+
+Requirements: Node 22+, PostgreSQL 14+, a Gemini API key (free at aistudio.google.com).
+
+```powershell
+# 1. Sample data: load Pagila (github.com/devrimgunduz/pagila) into a database "ai_visualizer",
+#    then create the read-only role the app uses
+psql -U postgres -d ai_visualizer -v ro_password='choose-one' -f server/db/setup/readonly-role.sql
+
+# 2. API
+cd server
+copy .env.example .env      # fill in DATABASE_URL (ai_readonly) and GEMINI_API_KEY
+npm install
+npm run dev                 # http://localhost:5000
+
+# 3. Web app (second terminal)
+cd client
+npm install
+npm run dev                 # http://localhost:5173
+```
+
+Other commands, in `server/`: `npm test`, `npm run typecheck`, `npm run eval` (benchmark), `npm run eval -- --reference` (check the reference SQL only). In `client/`: `npm test`, `npm run lint`, `npm run build`.
+
+Deployment (Neon + Render + Vercel, all free tiers): see [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Project structure
+
+```
+server/src/
+  database/       pg pool, read-only runner, pg_catalog introspection, connection registry
+  query-engine/   intent schema (Zod), validator, join planner (BFS), SQL compiler, quoting
+  ai/             prompt, schema-to-text, Gemini client with fallback, retry loop, table selection
+  connections/    connection input parsing, SSRF guard, friendly connection errors
+  services/ controllers/ routes/ middleware/
+server/eval/      benchmark questions, result comparison, runner, RESULTS.md
+client/src/
+  charts/         chart selection, Recharts views, formatting
+  components/     question box, result card, clarify card, connect dialog, sidebar...
+  lib/pdf/        off-screen chart rendering and PDF layout
+```
+
+## Limitations
+
+- No arithmetic between columns (`price * quantity`), `OR` across columns, anti-joins ("never rented") or subqueries. The AI says so instead of guessing.
+- PDFs use the built-in PDF fonts, so non-Latin text prints as `?`.
+- Rate limits are in-memory (one server instance). Several instances would need Redis.
