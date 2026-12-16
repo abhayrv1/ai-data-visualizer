@@ -7,8 +7,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
-    "start": "node dist/index.js"
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --packages=external --format=cjs --sourcemap --outfile=dist/index.js",
+    "start": "node --enable-source-maps dist/index.js",
+    "eval": "tsx eval/run.ts",
+    "typecheck": "tsc"
   },
   "keywords": [],
   "author": "",
@@ -27,6 +29,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

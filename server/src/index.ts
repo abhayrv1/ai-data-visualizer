@@ -21,6 +21,15 @@ const PORT = Number(process.env.PORT) || 5000;
 const CLIENT_ORIGIN =
   process.env.CLIENT_ORIGIN || "http://localhost:5173";
 
+// Behind a hosting proxy (Render, Railway, Vercel rewrites) every request comes
+// from the proxy's address, so per-IP rate limits would lump all users together.
+// TRUST_PROXY=1 makes req.ip the client address from X-Forwarded-For — only set it
+// when a proxy really is in front, or clients could fake their IP.
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  app.set("trust proxy", Number.isInteger(hops) ? hops : process.env.TRUST_PROXY);
+}
+
 // Middleware
 app.use(
   cors({

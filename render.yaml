@@ -1,0 +1,30 @@
+# Render Blueprint for the API (https://render.com/docs/blueprint-spec).
+# Render → New → Blueprint → pick this repository. Secrets marked sync: false are
+# asked for in the dashboard and never stored in git. See docs/DEPLOY.md.
+services:
+  - type: web
+    name: ai-data-visualizer-api
+    runtime: node
+    rootDir: server
+    plan: free
+    # --include=dev: esbuild is a dev dependency, and NODE_ENV=production would skip it.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Refuses private/local hosts in "Connect a database" (SSRF guard).
+      - key: NODE_ENV
+        value: production
+      # Render's proxy sits in front: use the real client IP for rate limits.
+      - key: TRUST_PROXY
+        value: "1"
+      # Neon connection string of the ai_readonly role (?sslmode=require).
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      # The Vercel URL, e.g. https://ai-data-visualizer.vercel.app
+      - key: CLIENT_ORIGIN
+        sync: false

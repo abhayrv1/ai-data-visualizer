@@ -1,16 +1,17 @@
-
 {
+  // Type checking only (npm run typecheck). The production build is an esbuild
+  // bundle (npm run build): tsc's ESM output would need ".js" on every import to
+  // run in Node, while a bundle runs as is and starts faster.
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "rootDir": "src",
-    "outDir": "dist",
+    "noEmit": true,
     "strict": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src"],
+  "include": ["src", "eval"],
   "exclude": ["node_modules", "dist"]
 }
