@@ -165,7 +165,12 @@ function App() {
 
           {state.status === 'success' && (
             // New result → fresh card (automatic chart type, panels closed)
-            <ResultCard key={resultKey(state.question, state.result.sql.text)} question={state.question} result={state.result} />
+            <ResultCard
+              key={resultKey(state.question, state.result.sql.text)}
+              question={state.question}
+              result={state.result}
+              databaseLabel={db.active.label}
+            />
           )}
 
           {state.status === 'error' && (

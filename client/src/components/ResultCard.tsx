@@ -1,8 +1,8 @@
-import { Code, Table2 } from 'lucide-react'
+import { Code, FileDown, LoaderCircle, Table2 } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import type { QueryResult } from '../api/types'
-import { describeMeasure, humanize } from '../charts/format'
-import { selectChart, type ChartSpec, type ChartType } from '../charts/selectChart'
+import { selectChart, type ChartType } from '../charts/selectChart'
+import { limitNotice, resultSubtitle, sourceTables } from '../lib/resultText'
 import { ChartTypeSwitcher } from './ChartTypeSwitcher'
 import { DataTable } from './DataTable'
 import { Notice } from './Notice'
@@ -15,7 +15,11 @@ const ChartView = lazy(() => import('../charts/ChartView').then((m) => ({ defaul
 interface ResultCardProps {
   question: string
   result: QueryResult
+  /** Which database answered, printed in the PDF footer. */
+  databaseLabel: string
 }
+
+type ExportState = 'idle' | 'working' | 'failed'
 
 type Panel = 'data' | 'sql' | null
 
@@ -27,23 +31,51 @@ type Panel = 'data' | 'sql' | null
  * Render with a `key` per result: a new result starts again from the automatic
  * chart type with panels closed.
  */
-export function ResultCard({ question, result }: ResultCardProps) {
+export function ResultCard({ question, result, databaseLabel }: ResultCardProps) {
   const spec = useMemo(
     () => selectChart(result.columns, result.rows, { groupsOverlap: result.warnings.length > 0 }),
     [result],
   )
   const [chosen, setChosen] = useState<ChartType | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
+  const [exporting, setExporting] = useState<ExportState>('idle')
 
   const type = chosen && spec.available.includes(chosen) ? chosen : spec.type
   const togglePanel = (p: Exclude<Panel, null>) => setPanel((current) => (current === p ? null : p))
+  const subtitle = resultSubtitle(spec, result)
+
+  const downloadPdf = async () => {
+    setExporting('working')
+    try {
+      // The PDF code (jsPDF, svg2pdf, autotable) is only downloaded on first use.
+      const { exportPdf } = await import('../lib/pdf/exportPdf')
+      await exportPdf({
+        question,
+        subtitle,
+        notices: [
+          ...result.warnings.map((text) => ({ tone: 'warning' as const, text })),
+          ...(result.limitReached ? [{ tone: 'info' as const, text: limitNotice(result.rowCount) }] : []),
+        ],
+        type,
+        spec,
+        result,
+        databaseLabel,
+        sourceTables: sourceTables(result),
+        generatedAt: new Date(),
+      })
+      setExporting('idle')
+    } catch (err) {
+      console.error('PDF export failed', err)
+      setExporting('failed')
+    }
+  }
 
   return (
     <article className="result-card">
       <header className="result-card__header">
         <div className="result-card__heading">
           <h2 className="result-card__title">{question}</h2>
-          <p className="result-card__subtitle">{subtitle(spec, result)}</p>
+          <p className="result-card__subtitle">{subtitle}</p>
         </div>
         <ChartTypeSwitcher
           available={spec.available}
@@ -62,9 +94,7 @@ export function ResultCard({ question, result }: ResultCardProps) {
             </Notice>
           ))}
           {result.limitReached && (
-            <Notice tone="info">
-              Showing the first {result.rowCount.toLocaleString('en-US')} rows. Ask a narrower question to see the rest.
-            </Notice>
+            <Notice tone="info">{limitNotice(result.rowCount)}</Notice>
           )}
         </div>
       )}
@@ -102,24 +132,34 @@ export function ResultCard({ question, result }: ResultCardProps) {
           >
             <Code size={14} aria-hidden="true" /> SQL
           </button>
+          <button
+            type="button"
+            onClick={() => void downloadPdf()}
+            disabled={exporting === 'working'}
+            aria-busy={exporting === 'working'}
+            title="Download the chart, data and SQL as a PDF"
+          >
+            {exporting === 'working' ? (
+              <LoaderCircle size={14} aria-hidden="true" className="spin" />
+            ) : (
+              <FileDown size={14} aria-hidden="true" />
+            )}{' '}
+            {exporting === 'working' ? 'Preparing…' : 'PDF'}
+          </button>
         </span>
       </footer>
+
+      {exporting === 'failed' && (
+        <Notice tone="danger">
+          The PDF couldn't be created. Try again, or switch to another chart type.{' '}
+          <button type="button" className="link-button" onClick={() => setExporting('idle')}>
+            Dismiss
+          </button>
+        </Notice>
+      )}
 
       {panel === 'data' && type !== 'table' && <DataTable columns={result.columns} rows={result.rows} />}
       {panel === 'sql' && <SqlView result={result} />}
     </article>
   )
-}
-
-function subtitle(spec: ChartSpec, result: QueryResult): string {
-  const what = spec.measures.map(describeMeasure).join(', ')
-  const by = spec.labelColumns.map((c) => humanize(c.name)).join(' ')
-  const head = what ? (by && spec.type !== 'number' ? `${what} by ${by}` : what) : ''
-  const rows = `${result.rowCount.toLocaleString('en-US')} ${result.rowCount === 1 ? 'row' : 'rows'}`
-  const time = result.durationMs < 1000 ? `${result.durationMs} ms` : `${(result.durationMs / 1000).toFixed(1)} s`
-  return [head, rows, time].filter(Boolean).join(' · ')
-}
-
-function sourceTables(result: QueryResult): string[] {
-  return [...new Set(result.columns.map((c) => c.sourceTable))]
 }
