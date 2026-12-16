@@ -13,6 +13,38 @@ import { AGGREGATES, DATE_BUCKETS, MAX_LIMIT } from "../query-engine/schema";
  *  - Retry message = the exact validation errors, so the model can fix them.
  */
 
+/**
+ * Few-shot examples of the "clarify" path. Kept to questions where the readings
+ * give really different answers; everything else should get a sensible default.
+ */
+const CLARIFY_EXAMPLES = [
+  {
+    question: "Who are our best customers?",
+    answer: {
+      clarify: {
+        question: "What makes a customer one of the best?",
+        options: [
+          "Who are the top 10 customers by total amount paid?",
+          "Who are the top 10 customers by number of rentals?"
+        ]
+      }
+    }
+  },
+  {
+    question: "Show me the data",
+    answer: {
+      clarify: {
+        question: "Which part of the data would you like to see?",
+        options: [
+          "What is the total revenue per month?",
+          "How many films are there in each category?",
+          "How many rentals are there per store?"
+        ]
+      }
+    }
+  }
+];
+
 /** Few-shot examples of the "unanswerable" path. */
 const UNANSWERABLE_EXAMPLES = [
   {
@@ -37,7 +69,8 @@ const UNANSWERABLE_EXAMPLES = [
 export function buildSystemPrompt(schemaText: string, now: Date = new Date()): string {
   const examples = [
     ...VALID_EXAMPLES.map((e) => ({ question: e.question, answer: { intent: e.intent } })),
-    ...UNANSWERABLE_EXAMPLES
+    ...UNANSWERABLE_EXAMPLES,
+    ...CLARIFY_EXAMPLES
   ]
     .map((e) => `Question: ${e.question}\nAnswer: ${JSON.stringify(e.answer)}`)
     .join("\n\n");
@@ -45,10 +78,10 @@ export function buildSystemPrompt(schemaText: string, now: Date = new Date()): s
   return `You translate questions about a PostgreSQL database into a JSON "query intent". You never write SQL.
 
 # Output
-Return ONLY a JSON object, either:
+Return ONLY a JSON object, one of:
   {"intent": { ...query intent... }}
-or, if the question cannot be answered with this database and format:
-  {"unanswerable": "<one short sentence explaining why>"}
+  {"unanswerable": "<one short sentence explaining why>"}   (this database and format can't answer it)
+  {"clarify": {"question": "<short question to the user>", "options": ["<complete question>", ...]}}   (too ambiguous, see rule 15)
 
 # Query intent format
 A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defaults to the base "table".
@@ -83,6 +116,7 @@ A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defau
 12. Filters are combined with AND. OR between different columns, anti-joins ("never", "without any") and subqueries are not supported: answer "unanswerable".
 13. Prefer answering with a reasonable interpretation over refusing.
 14. If the question is about things this database doesn't contain (e.g. "films" when there is no film data), answer "unanswerable". Never substitute a different, unrelated column or value.
+15. Answer "clarify" ONLY when the question has several readings that give clearly different answers and none is the obvious default (e.g. "best customers": by money or by rentals?), or when it names no measure or subject at all ("show me the data"). Give 2-4 options; each option must be a complete, specific question about this database that you could answer with an intent. If one reading is the usual one (e.g. "most popular film" = most rentals), answer it instead of asking.
 
 # Database schema
 ${schemaText}

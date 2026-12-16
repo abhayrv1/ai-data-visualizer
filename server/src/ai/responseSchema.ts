@@ -2,20 +2,32 @@ import { z } from "zod";
 import { QueryIntent } from "../query-engine/schema";
 
 /*
- * What the LLM must answer with: EITHER a query intent, OR a short reason why the
- * question can't be answered with this database (e.g. it needs several tables,
- * which isn't supported yet, or it isn't about the data at all).
+ * What the LLM must answer with — exactly one of:
+ *   - intent:       a query intent (the normal case);
+ *   - unanswerable: a short reason why this database can't answer it;
+ *   - clarify:      the question is ambiguous in a way that changes the answer
+ *                   ("best customers": by money spent or by number of rentals?).
+ *                   Each option is a complete question the user can pick, so a
+ *                   click simply asks that question — no conversation state needed.
  *
- * Giving the model an honest "I can't" option matters: without it, it is forced to
- * invent an intent for questions it can't answer, and the user gets a wrong chart.
+ * Giving the model honest "I can't" / "which one?" options matters: without them it
+ * is forced to invent an intent, and the user gets a confident but wrong chart.
  */
+export const Clarification = z.strictObject({
+  question: z.string().trim().min(3).max(200),
+  options: z.array(z.string().trim().min(3).max(200)).min(2).max(4)
+});
+
+export type Clarification = z.output<typeof Clarification>;
+
 export const LlmResponse = z
   .strictObject({
     intent: QueryIntent.optional(),
-    unanswerable: z.string().trim().min(1).max(300).optional()
+    unanswerable: z.string().trim().min(1).max(300).optional(),
+    clarify: Clarification.optional()
   })
-  .refine((r) => (r.intent ? 1 : 0) + (r.unanswerable ? 1 : 0) === 1, {
-    message: 'Return exactly one of "intent" or "unanswerable"'
+  .refine((r) => [r.intent, r.unanswerable, r.clarify].filter(Boolean).length === 1, {
+    message: 'Return exactly one of "intent", "unanswerable" or "clarify"'
   });
 
 export type LlmResponse = z.output<typeof LlmResponse>;

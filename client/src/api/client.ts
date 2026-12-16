@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios'
 import type {
   ApiErrorBody,
+  Clarification,
   ConnectionInput,
   ConnectionSummary,
   DatabaseSchema,
@@ -42,6 +43,7 @@ http.interceptors.request.use((config) => {
 /** Everything that can go wrong, as one small set the UI knows how to show. */
 export type AppErrorKind =
   | 'unanswerable' // the model said this question can't be answered here
+  | 'needs_clarification' // ambiguous question: pick one of the suggested questions
   | 'invalid_intent' // the model's answer was still invalid after the retry
   | 'llm_not_configured' // no Gemini key on the server
   | 'llm_error' // Gemini failed (quota, overload...)
@@ -63,6 +65,7 @@ export interface AppError {
   message: string
   status?: number
   issues?: IntentIssue[]
+  clarification?: Clarification
 }
 
 export type Outcome<T> = { ok: true; result: T } | { ok: false; error: AppError }
@@ -70,6 +73,7 @@ export type AskOutcome = Outcome<QueryResult>
 
 const KNOWN_CODES = new Set<AppErrorKind>([
   'unanswerable',
+  'needs_clarification',
   'invalid_intent',
   'llm_not_configured',
   'llm_error',
@@ -159,6 +163,7 @@ function toAppError(error: unknown): AppError {
       status,
       message: body?.message ?? `Request failed (${status})`,
       issues: body?.issues,
+      clarification: body?.clarification,
     }
   }
 

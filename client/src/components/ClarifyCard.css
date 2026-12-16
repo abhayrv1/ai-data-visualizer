@@ -1,0 +1,61 @@
+.clarify-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 22px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+}
+
+.clarify-card__question {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.clarify-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.clarify-card__head h2 {
+  font-size: 17px;
+}
+
+.clarify-card__icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.clarify-card__options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.clarify-card__options button {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+}
+
+.clarify-card__options button:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.clarify-card__hint {
+  font-size: 13px;
+  color: var(--text-secondary);
+}

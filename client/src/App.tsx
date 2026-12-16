@@ -1,6 +1,7 @@
 import { BarChart3, Menu, Plus } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import type { ConnectionSummary, PublicConnection, QueryResult } from './api/types'
+import { ClarifyCard } from './components/ClarifyCard'
 import { ConnectDialog } from './components/ConnectDialog'
 import { ConnectionPicker } from './components/ConnectionPicker'
 import { Notice } from './components/Notice'
@@ -47,7 +48,10 @@ function App() {
       history.record({ question, outcome: 'ok', summary: summarize(next.result) })
     } else if (next.status === 'error' && next.error.kind === 'connection_not_found') {
       db.forget(db.active.id) // server closed it: back to the demo, user is told
-    } else if (next.status === 'error' && next.error.kind !== 'cancelled' && next.error.kind !== 'network') {
+    } else if (
+      next.status === 'error' &&
+      !['cancelled', 'network', 'needs_clarification'].includes(next.error.kind) // the picked option gets its own entry
+    ) {
       history.record({ question, outcome: next.error.kind === 'unanswerable' ? 'unanswerable' : 'error' })
     }
   }
@@ -173,7 +177,9 @@ function App() {
             />
           )}
 
-          {state.status === 'error' && (
+          {state.status === 'error' && state.error.kind === 'needs_clarification' && state.error.clarification ? (
+            <ClarifyCard question={state.question} clarification={state.error.clarification} onPick={submit} />
+          ) : state.status === 'error' && (
             <ErrorCard question={state.question} error={state.error} onRetry={() => void submit(state.question)} />
           )}
         </div>

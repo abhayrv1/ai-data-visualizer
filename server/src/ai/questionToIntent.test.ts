@@ -3,7 +3,7 @@ import type { DatabaseSchema } from "../database/schema-types";
 import fixture from "../query-engine/__fixtures__/pagila-schema.json";
 import { IntentValidationError } from "../query-engine/errors";
 import type { LlmClient, LlmReply, LlmRequest } from "./llmClient";
-import { MAX_ATTEMPTS, questionToIntent, UnanswerableQuestionError } from "./questionToIntent";
+import { ClarificationNeededError, MAX_ATTEMPTS, questionToIntent, UnanswerableQuestionError } from "./questionToIntent";
 
 const schema = fixture as DatabaseSchema;
 
@@ -114,6 +114,25 @@ describe("questionToIntent", () => {
     const both = JSON.stringify({ ...JSON.parse(GOOD), unanswerable: "hmm" });
     const llm = new FakeLlm([both, GOOD]);
     const result = await questionToIntent("Films per rating", schema, llm);
-    expect(result.attempts[0].issues?.[0].message).toContain('exactly one of "intent" or "unanswerable"');
+    expect(result.attempts[0].issues?.[0].message).toContain('exactly one of "intent", "unanswerable" or "clarify"');
+  });
+
+  it("returns the options when the question is ambiguous, without retrying", async () => {
+    const clarify = {
+      question: "Best by what?",
+      options: ["Top 10 customers by total amount paid?", "Top 10 customers by number of rentals?"]
+    };
+    const llm = new FakeLlm([JSON.stringify({ clarify })]);
+    const error = await questionToIntent("Best customers?", schema, llm).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ClarificationNeededError);
+    expect((error as ClarificationNeededError).clarification).toEqual(clarify);
+    expect(llm.requests).toHaveLength(1);
+  });
+
+  it("asks again when a clarification has only one option", async () => {
+    const one = JSON.stringify({ clarify: { question: "Which?", options: ["Only this one?"] } });
+    const llm = new FakeLlm([one, GOOD]);
+    const result = await questionToIntent("Best customers?", schema, llm);
+    expect(result.attempts.map((a) => a.ok)).toEqual([false, true]);
   });
 });

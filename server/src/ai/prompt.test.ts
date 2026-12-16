@@ -44,6 +44,7 @@ describe("prompt", () => {
     expect(system).toContain("Today's date is 2026-12-07");
     expect(system).toContain("Question: What is the total revenue per month?");
     expect(system).toContain('"unanswerable"');
+    expect(system).toContain('"clarify"');
   });
 
   it("wraps the question in delimiters", () => {

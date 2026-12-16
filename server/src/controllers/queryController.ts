@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 import { DatabaseError } from "pg";
 import { z } from "zod";
 import { LlmNotConfiguredError, LlmRequestError } from "../ai/llmClient";
-import { UnanswerableQuestionError } from "../ai/questionToIntent";
+import { ClarificationNeededError, UnanswerableQuestionError } from "../ai/questionToIntent";
 import { IntentValidationError } from "../query-engine/errors";
 import { connectionOf } from "../middleware/resolveConnection";
 import { answerQuestion, runIntent } from "../services/queryService";
@@ -53,6 +53,17 @@ export async function runIntentHandler(req: Request, res: Response) {
 function sendQueryError(res: Response, error: unknown) {
   if (error instanceof UnanswerableQuestionError) {
     res.status(422).json({ success: false, code: "unanswerable", message: error.reason });
+    return;
+  }
+
+  if (error instanceof ClarificationNeededError) {
+    // Like "unanswerable": no query ran. The client shows the options as buttons.
+    res.status(422).json({
+      success: false,
+      code: "needs_clarification",
+      message: error.clarification.question,
+      clarification: error.clarification
+    });
     return;
   }
 

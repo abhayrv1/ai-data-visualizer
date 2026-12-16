@@ -4,7 +4,7 @@ import type { QueryIntent } from "../query-engine/schema";
 import { validateIntent } from "../query-engine/validator";
 import type { LlmClient, LlmMessage } from "./llmClient";
 import { buildRetryMessage, buildSystemPrompt, buildUserMessage } from "./prompt";
-import { dropNulls, LlmResponse, llmResponseJsonSchema } from "./responseSchema";
+import { dropNulls, LlmResponse, llmResponseJsonSchema, type Clarification } from "./responseSchema";
 import { schemaToText } from "./schemaToText";
 import { selectRelevantTables } from "./selectTables";
 
@@ -27,6 +27,14 @@ export class UnanswerableQuestionError extends Error {
   constructor(public readonly reason: string) {
     super(reason);
     this.name = "UnanswerableQuestionError";
+  }
+}
+
+/** The question is ambiguous; the model offers complete questions to choose from. */
+export class ClarificationNeededError extends Error {
+  constructor(public readonly clarification: Clarification) {
+    super(clarification.question);
+    this.name = "ClarificationNeededError";
   }
 }
 
@@ -69,7 +77,7 @@ export async function questionToIntent(
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const { text: raw, model } = await llm.generateJson({ system, messages, jsonSchema });
-    const result = checkResponse(raw, schema); // throws UnanswerableQuestionError
+    const result = checkResponse(raw, schema); // throws UnanswerableQuestionError / ClarificationNeededError
 
     if (result.ok) {
       attempts.push({ attempt, model, ok: true });
@@ -103,6 +111,7 @@ function checkResponse(raw: string, schema: DatabaseSchema): CheckResult {
   }
 
   if (parsed.data.unanswerable) throw new UnanswerableQuestionError(parsed.data.unanswerable);
+  if (parsed.data.clarify) throw new ClarificationNeededError(parsed.data.clarify);
 
   const intent = parsed.data.intent!;
   const issues = validateIntent(intent, schema);

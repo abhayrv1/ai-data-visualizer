@@ -100,10 +100,17 @@ export interface DatabaseSchema {
 }
 
 /** Error body (4xx/5xx) of POST /api/query */
+/** The AI found the question ambiguous; each option is a complete question. */
+export interface Clarification {
+  question: string
+  options: string[]
+}
+
 export interface ApiErrorBody {
   success: false
   code?: string
   message: string
   stage?: 'shape' | 'schema'
   issues?: IntentIssue[]
+  clarification?: Clarification
 }
