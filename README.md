@@ -4,7 +4,7 @@ Ask a PostgreSQL database a question in plain English and get a chart back, a Da
 
 ![Demo: a question becomes a line chart, then a donut chart with its SQL, then a clarifying question](docs/images/demo.gif)
 
-**97.7% execution accuracy (84 of 86 held-out questions) on the benchmark in [`server/eval`](server/eval/RESULTS.md), median 1.9 s per question.**
+**96.5% execution accuracy (83 of 86 held-out questions) on the benchmark in [`server/eval`](server/eval/RESULTS.md).**
 
 The AI never writes SQL. Gemini turns the question into a small JSON "query intent". The server then validates it against the real schema, and a hand-written compiler turns it into parameterized SQL that runs in a read-only transaction. An answer is either correct or refused, never an injected query.
 
@@ -17,7 +17,7 @@ flowchart LR
     G --> Z{"Zod shape<br/>+ schema validator"}
     Z -- "invalid: send exact errors, retry once" --> G
     Z -- "unanswerable / ambiguous" --> U["Refusal or<br/>clarifying question"]
-    Z -- valid intent --> J["Join planner<br/>BFS over foreign keys"]
+    Z -- valid intent --> J["Join path check<br/>each step = a real foreign key"]
     J --> C["SQL compiler<br/>whitelisted identifiers<br/>$1 parameters"]
     C --> R[("PostgreSQL<br/>BEGIN READ ONLY<br/>5 s timeout · row cap")]
     R --> S["Chart selection<br/>from column types"]
@@ -25,9 +25,9 @@ flowchart LR
 ```
 
 1. **Schema introspection** reads `pg_catalog` once per database: tables, columns, types, enum values, primary and foreign keys, and partitions rolled up to their parent table. Large schemas send only the tables related to the question.
-2. **The LLM returns intent JSON, not SQL.** It looks like `{ table, select[{column, aggregate, bucket}], filters, groupBy, having, orderBy, limit }`, and Gemini's structured output constrains it to that shape. The model can also answer `unanswerable` or `clarify`.
+2. **The LLM returns intent JSON, not SQL.** It looks like `{ table, joins, select[{column, aggregate, bucket}], filters, groupBy, having, orderBy, limit }`, and Gemini's structured output constrains it to that shape. The model can also answer `unanswerable` or `clarify`.
 3. **Validation**: Zod checks the shape, then a validator checks the meaning. Every table and column must exist, types must fit the operation (no `sum` of text, no date buckets on numbers), and filter values must fit the column. If anything fails, the exact errors ("column `titel` does not exist, did you mean `title`?") go back to the model for **one** retry.
-4. **The join planner** runs a breadth-first search over the foreign-key graph to connect the tables the intent mentions. It warns about fan-out: when one film has 3 categories, its revenue is counted in 3 groups.
+4. **The join path check**: the AI lists the tables to join, in order (`"joins": ["rental", "inventory", "film"]`), but never a join condition. Each listed table must have a real foreign key to a table already in the query, and the `ON` condition is built from that key. A skipped step ("payment → film") is rejected with the tables it *could* connect to, which feeds the retry. It also warns about fan-out: when one film has 3 categories, its revenue is counted in 3 groups.
 5. **The compiler** writes values only as `$n` parameters. Identifiers come only from the introspected schema and are always quoted, and keywords come from fixed lookup tables. Every query has a `LIMIT`.
 6. **Execution** wraps every query in `BEGIN READ ONLY` with `SET LOCAL statement_timeout`, so even a superuser login cannot write. That holds for user-connected databases too.
 7. **The client picks a chart** from the result's column metadata: date + number → line, a few shares → donut, category + number → bar, two numbers → scatter, one row → big number. The user can switch types, see the data and SQL, and export a PDF.
@@ -42,13 +42,18 @@ flowchart LR
 | Dates (buckets, ranges) | 10 | 10 |
 | Joins (up to 5 tables) | 15 | 15 |
 | Filters (IN, BETWEEN, text search, nulls) | 10 | 9 |
-| Ranking (top-N, HAVING) | 10 | 10 |
+| Ranking (top-N, HAVING) | 10 | 9 |
 | Second database (bookstore) | 12 | 12 |
 | Must refuse | 9 | 8 |
 | Must ask a clarifying question | 5 | 5 |
-| **Total** | **86** | **84 (97.7%)** |
+| **Total** | **86** | **83 (96.5%)** |
 
-The first full run scored **81/86 (94.2%)**. Of its five failures, one was my grader being too strict: it rejected a correct answer that used the `customer_list` view's full-name column. Another came from a missing prompt rule: asked for a ratio, the AI returned the parts instead of saying arithmetic isn't supported. After fixing those two, a full rerun scored 84/86. One earlier failure passed on the rerun without a related change, so expect a point or two of variation between runs. The remaining failures are real: "How many films are rated G or PG?" got a count per rating instead of one total, and the bookstore answered "films rated PG" with books instead of refusing. Both runs are kept in [`server/eval/history`](server/eval/history).
+How the score got here:
+- **Run 1: 81/86 (94.2%).** Of its five failures, one was my grader being too strict: it rejected a correct answer that used the `customer_list` view's full-name column. Another came from a missing prompt rule: asked for a ratio, the AI returned the parts instead of saying arithmetic isn't supported.
+- **Run 2: 84/86 (97.7%)** after fixing those two. One earlier failure passed without a related change, so expect a point or two of variation between runs.
+- **Run 3: 83/86 (96.5%)** after replacing the automatic join planner (a breadth-first search over foreign keys) with an AI-written join path that the server checks step by step. This keeps the code simpler. Joins stayed at 15/15. The one new failure returned customer ids without joining `customer` for their names.
+
+The failures in the latest run are real: "How many films are rated G or PG?" got a count per rating instead of one total, "customers with more than 85 payments" came back without names, and the bookstore answered "films rated PG" with books instead of refusing. All runs are kept in [`server/eval/history`](server/eval/history).
 
 The questions cover two databases (Pagila, a film-rental store, and a generated bookstore), joins up to 5 tables, date buckets and ranges, `IN` / `BETWEEN` / text search, `HAVING` and top-N. They also include questions the app must **refuse** (anti-joins, arithmetic, off-topic, prompt injection, film questions asked of the bookstore) and ambiguous questions it must **ask about**. None of them appears in the prompt's examples. Full results are in [eval/RESULTS.md](server/eval/RESULTS.md).
 
@@ -86,7 +91,7 @@ The questions cover two databases (Pagila, a film-rental store, and a generated 
 
 - **Client:** React 19, Vite, TypeScript, Recharts, jsPDF + svg2pdf.js, axios
 - **Server:** Node, Express 5, TypeScript, `pg`, Zod 4, `@google/genai` (Gemini with a model fallback chain)
-- **Tests:** Vitest. The server suite runs 270 tests, including integration tests on a live Postgres; the client suite runs 48.
+- **Tests:** Vitest. The server suite runs 266 tests, including integration tests on a live Postgres; the client suite runs 48.
 
 ## Run it locally
 
@@ -118,7 +123,7 @@ Deployment (Neon + Render + Vercel, all free tiers): see [docs/DEPLOY.md](docs/D
 ```
 server/src/
   database/       pg pool, read-only runner, pg_catalog introspection, connection registry
-  query-engine/   intent schema (Zod), validator, join planner (BFS), SQL compiler, quoting
+  query-engine/   intent schema (Zod), validator, join path check, SQL compiler, quoting
   ai/             prompt, schema-to-text, Gemini client with fallback, retry loop, table selection
   connections/    connection input parsing, SSRF guard, friendly connection errors
   services/ controllers/ routes/ middleware/
