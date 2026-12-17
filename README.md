@@ -13,21 +13,20 @@ The AI never writes SQL. Gemini turns the question into a small JSON "query inte
 ```mermaid
 flowchart LR
     Q["Question<br/>(English)"] --> P["Prompt<br/>schema + rules + examples"]
-    P --> G["Gemini<br/>structured JSON output"]
-    G --> Z{"Zod shape<br/>+ schema validator"}
-    Z -- "invalid: send exact errors, retry once" --> G
-    Z -- "unanswerable / ambiguous" --> U["Refusal or<br/>clarifying question"]
-    Z -- valid intent --> J["Join path check<br/>each step = a real foreign key"]
-    J --> C["SQL compiler<br/>whitelisted identifiers<br/>$1 parameters"]
+    P --> G["Gemini<br/>intent JSON + joins list<br/>(never SQL)"]
+    G --> V{"Validate<br/>Zod: shape<br/>schema: tables, columns, types<br/>join path: each step<br/>is a real foreign key"}
+    V -- "invalid: send exact errors, retry once" --> G
+    V -- "unanswerable / ambiguous" --> U["Refusal or<br/>clarifying question"]
+    V -- valid intent --> C["SQL compiler<br/>JOIN ON from foreign keys<br/>quoted names · $1 parameters"]
     C --> R[("PostgreSQL<br/>BEGIN READ ONLY<br/>5 s timeout · row cap")]
     R --> S["Chart selection<br/>from column types"]
-    S --> V["Recharts<br/>+ vector PDF"]
+    S --> O["Recharts<br/>+ vector PDF"]
 ```
 
 1. **Schema introspection** reads `pg_catalog` once per database: tables, columns, types, enum values, primary and foreign keys, and partitions rolled up to their parent table. Large schemas send only the tables related to the question.
 2. **The LLM returns intent JSON, not SQL.** It looks like `{ table, joins, select[{column, aggregate, bucket}], filters, groupBy, having, orderBy, limit }`, and Gemini's structured output constrains it to that shape. The model can also answer `unanswerable` or `clarify`.
 3. **Validation**: Zod checks the shape, then a validator checks the meaning. Every table and column must exist, types must fit the operation (no `sum` of text, no date buckets on numbers), and filter values must fit the column. If anything fails, the exact errors ("column `titel` does not exist, did you mean `title`?") go back to the model for **one** retry.
-4. **The join path check**: the AI lists the tables to join, in order (`"joins": ["rental", "inventory", "film"]`), but never a join condition. Each listed table must have a real foreign key to a table already in the query, and the `ON` condition is built from that key. A skipped step ("payment → film") is rejected with the tables it *could* connect to, which feeds the retry. It also warns about fan-out: when one film has 3 categories, its revenue is counted in 3 groups.
+4. **The join path check** (part of validation): the AI lists the tables to join, in order (`"joins": ["rental", "inventory", "film"]`), but never a join condition. Each listed table must have a real foreign key to a table already in the query, and the `ON` condition is built from that key. A skipped step ("payment → film") is rejected with the tables it *could* connect to, which feeds the retry. It also warns about fan-out: when one film has 3 categories, its revenue is counted in 3 groups.
 5. **The compiler** writes values only as `$n` parameters. Identifiers come only from the introspected schema and are always quoted, and keywords come from fixed lookup tables. Every query has a `LIMIT`.
 6. **Execution** wraps every query in `BEGIN READ ONLY` with `SET LOCAL statement_timeout`, so even a superuser login cannot write. That holds for user-connected databases too.
 7. **The client picks a chart** from the result's column metadata: date + number → line, a few shares → donut, category + number → bar, two numbers → scatter, one row → big number. The user can switch types, see the data and SQL, and export a PDF.
