@@ -87,6 +87,7 @@ Return ONLY a JSON object, one of:
 A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defaults to the base "table".
 {
   "table": "<base table or view>",
+  "joins"?: ["<table>", ...],   (tables to join, in order; see rule 2)
   "select": [ { "table"?, "column": "<column or * >", "aggregate"?: "<${AGGREGATES.join(" | ")}>", "bucket"?: "<${DATE_BUCKETS.join(" | ")}>", "alias"?: "<snake_case name>" } ],
   "filters"?: [
     { "table"?, "column", "op": "<eq | neq | gt | gte | lt | lte>", "value": <string | number | boolean> }
@@ -103,7 +104,7 @@ A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defau
 
 # Rules
 1. Use ONLY tables and columns listed in the schema below, spelled exactly.
-2. Joins are automatic: to use a column from another table, set its "table". The engine connects the tables along the foreign keys listed under "Relationships". Never describe join conditions. Choose as base "table" the table whose rows you are counting or summing (e.g. payment for revenue, rental for rentals).
+2. Joins: to use a column from another table, set its "table" AND list that table in "joins". "joins" is the path of tables from the base table, in order, following the foreign keys under "Relationships": each table must have a foreign key to the base table or to a table earlier in the list, so include every table in between (payment → category is ["rental", "inventory", "film", "film_category", "category"], not ["category"]). The path may branch (["customer", "inventory", "film"] from rental). List table names only; never describe join conditions. Choose as base "table" the table whose rows you are counting or summing (e.g. payment for revenue, rental for rentals).
 3. "*" is only allowed as {"column": "*", "aggregate": "count"}.
 4. If any select item has an aggregate, every select item WITHOUT an aggregate must also be in "groupBy" with the same "table" and "bucket".
 5. "bucket" only on datetime columns, never together with an aggregate. Use it for "per day/week/month/quarter/year" and trends over time.

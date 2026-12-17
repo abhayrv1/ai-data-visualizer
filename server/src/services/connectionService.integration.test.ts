@@ -76,10 +76,11 @@ describe.skipIf(!readOnlyUrl)("connectionService against local PostgreSQL", asyn
     const schema = await connection.getSchema();
     expect(schema.tables.books.columns.find((c) => c.name === "genre")?.enumValues).toContain("mystery");
 
-    // A join the engine plans itself: order_items → books → authors
+    // A join path checked against this database's foreign keys: order_items → books → authors
     const result = await runIntent(
       {
         table: "order_items",
+        joins: ["books", "authors"],
         select: [
           { table: "authors", column: "name", alias: "author" },
           { column: "quantity", aggregate: "sum", alias: "books_sold" }

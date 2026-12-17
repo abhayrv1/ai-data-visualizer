@@ -156,13 +156,14 @@ export const VALID_EXAMPLES: IntentExample[] = [
     }
   },
 
-  // ---------- joins (columns from other tables; join path found automatically) ----------
+  // ---------- joins (columns from other tables; "joins" lists the path, in order) ----------
   {
     question: "Which film category brings in the most revenue?",
     expectedChart: "bar",
     // payment → rental → inventory → film → film_category → category (5 joins)
     intent: {
       table: "payment",
+      joins: ["rental", "inventory", "film", "film_category", "category"],
       select: [
         { table: "category", column: "name", alias: "category" },
         { column: "amount", aggregate: "sum", alias: "revenue" }
@@ -176,6 +177,7 @@ export const VALID_EXAMPLES: IntentExample[] = [
     expectedChart: "bar",
     intent: {
       table: "payment",
+      joins: ["customer"],
       select: [
         { column: "customer_id" },
         { table: "customer", column: "first_name" },
@@ -194,9 +196,10 @@ export const VALID_EXAMPLES: IntentExample[] = [
   {
     question: "Which customers rented ACADEMY DINOSAUR, and how many times?",
     expectedChart: "table",
-    // rental → customer, and rental → inventory → film
+    // rental → customer, and rental → inventory → film (the list can branch)
     intent: {
       table: "rental",
+      joins: ["customer", "inventory", "film"],
       select: [
         { table: "customer", column: "first_name" },
         { table: "customer", column: "last_name" },
@@ -216,6 +219,7 @@ export const VALID_EXAMPLES: IntentExample[] = [
     // payment → customer → address → city → country
     intent: {
       table: "payment",
+      joins: ["customer", "address", "city", "country"],
       select: [
         { table: "country", column: "country" },
         { column: "amount", aggregate: "sum", alias: "revenue" }
@@ -246,6 +250,7 @@ export const VALID_EXAMPLES: IntentExample[] = [
     expectedChart: "bar",
     intent: {
       table: "film_category",
+      joins: ["category"],
       select: [
         { table: "category", column: "name", alias: "category" },
         { column: "*", aggregate: "count", alias: "films" }
@@ -288,7 +293,7 @@ export interface InvalidExample {
 /** Things an LLM realistically gets wrong. Each must be rejected. */
 export const INVALID_EXAMPLES: InvalidExample[] = [
   {
-    why: "explicit join conditions — the engine derives joins itself; strict objects reject the key",
+    why: "explicit join conditions — joins is a list of table names; ON conditions come from foreign keys",
     intent: {
       table: "payment",
       select: [{ column: "amount" }],

@@ -16,6 +16,7 @@ describe("joins", () => {
   it("compiles revenue per category with the FK path and qualified columns", () => {
     const q = compile({
       table: "payment",
+      joins: ["rental", "inventory", "film", "film_category", "category"],
       select: [
         { table: "category", column: "name", alias: "category" },
         { column: "amount", aggregate: "sum", alias: "revenue" }
@@ -45,6 +46,7 @@ describe("joins", () => {
   it("joins tables needed only by filters", () => {
     const q = compile({
       table: "rental",
+      joins: ["inventory", "film"],
       select: [{ column: "*", aggregate: "count", alias: "rentals" }],
       filters: [{ table: "film", column: "title", op: "eq", value: "ACADEMY DINOSAUR" }]
     });
@@ -61,6 +63,7 @@ describe("joins", () => {
   it("orders by an unselected base column with qualification when joined", () => {
     const q = compile({
       table: "film",
+      joins: ["language"],
       select: [{ column: "title" }, { table: "language", column: "name", alias: "language" }],
       orderBy: [{ field: "length", direction: "desc" }]
     });
@@ -70,24 +73,80 @@ describe("joins", () => {
   it("rejects unknown tables/columns on other tables, with hints", () => {
     const issues = issuesFor({
       table: "payment",
+      joins: ["customr", "customer"],
       select: [{ table: "customr", column: "first_name" }, { table: "customer", column: "name" }]
     });
-    expect(issues[0]).toContain('Unknown table "customr". Did you mean "customer"?');
-    expect(issues[1]).toContain('Column "name" does not exist in table "customer"');
-    expect(issues[1]).toContain("exists in: category, language");
+    expect(issues).toContainEqual(expect.stringContaining('Unknown table "customr". Did you mean "customer"?'));
+    expect(issues).toContainEqual(expect.stringContaining('Column "name" does not exist in table "customer"'));
+    expect(issues.join("\n")).toContain("exists in: category, language");
   });
 
   it("points to the right table when a column is on another table", () => {
     const [msg] = issuesFor({ table: "payment", select: [{ column: "first_name" }] });
-    expect(msg).toContain('exists in: actor, customer, staff (set "table")');
+    expect(msg).toContain('exists in: actor, customer, staff (set "table" and add it to "joins")');
   });
 
-  it("rejects tables with no foreign-key path", () => {
+  it("rejects tables with no foreign keys (views)", () => {
     const [msg] = issuesFor({
       table: "film",
+      joins: ["sales_by_store"],
       select: [{ column: "title" }, { table: "sales_by_store", column: "store" }]
     });
-    expect(msg).toContain('"sales_by_store" cannot be connected to "film"');
+    expect(msg).toContain('"sales_by_store" has no foreign key to any table before it');
+    expect(msg).toContain("no foreign keys at all");
+  });
+
+  it("rejects a skipped step and says what the table connects to", () => {
+    const [msg] = issuesFor({
+      table: "payment",
+      joins: ["film"], // payment → film needs rental and inventory in between
+      select: [{ table: "film", column: "title" }, { column: "amount", aggregate: "sum", alias: "revenue" }],
+      groupBy: [{ table: "film", column: "title" }]
+    });
+    expect(msg).toBe(
+      'joins.0: "film" has no foreign key to any table before it (payment). ' +
+        "It connects to: film_actor, film_category, inventory, language. Add the table(s) in between first."
+    );
+  });
+
+  it("requires every used table to be listed in joins", () => {
+    const result = QueryIntent.safeParse({
+      table: "payment",
+      select: [{ table: "customer", column: "last_name" }]
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].message).toContain('table "customer" is used but not joined');
+  });
+
+  it("joins in the listed order, each table connecting to the first table it has a key to", () => {
+    const q = compile({
+      table: "rental",
+      joins: ["customer", "inventory", "film"],
+      select: [{ table: "customer", column: "last_name" }, { table: "film", column: "title" }]
+    });
+    expect(q.text).toContain(
+      [
+        `JOIN "public"."customer" AS "customer" ON "customer"."customer_id" = "rental"."customer_id"`,
+        `JOIN "public"."inventory" AS "inventory" ON "inventory"."inventory_id" = "rental"."inventory_id"`,
+        `JOIN "public"."film" AS "film" ON "film"."film_id" = "inventory"."film_id"`
+      ].join("\n")
+    );
+  });
+
+  it("prefers the conventionally named foreign key (film → language uses language_id)", () => {
+    const q = compile({
+      table: "film",
+      joins: ["language"],
+      select: [{ column: "title" }, { table: "language", column: "name", alias: "language" }]
+    });
+    expect(q.text).toContain(`ON "language"."language_id" = "film"."language_id"`);
+  });
+
+  it("rejects a table listed twice or the base table in joins", () => {
+    expect(issuesFor({ table: "payment", joins: ["customer", "customer"], select: [{ column: "amount" }] })).toEqual([
+      'joins.1: "customer" is already in the query; list each table once.'
+    ]);
+    expect(QueryIntent.safeParse({ table: "payment", joins: ["payment"], select: [{ column: "amount" }] }).success).toBe(false);
   });
 });
 
@@ -98,6 +157,7 @@ describe("join fan-out warnings", () => {
       select: [{ column: "amount", aggregate: "sum", alias: "revenue" }],
       ...extra
     } as QueryIntentInput);
+  const TO_CATEGORY = ["rental", "inventory", "film", "film_category", "category"];
 
   it("no warning for many-to-one joins (payment → customer)", () => {
     const q = revenueBy({
@@ -105,6 +165,7 @@ describe("join fan-out warnings", () => {
         { table: "customer", column: "last_name" },
         { column: "amount", aggregate: "sum", alias: "revenue" }
       ],
+      joins: ["customer"],
       groupBy: [{ table: "customer", column: "last_name" }]
     });
     expect(q.warnings).toEqual([]);
@@ -116,6 +177,7 @@ describe("join fan-out warnings", () => {
         { table: "category", column: "name", alias: "category" },
         { column: "amount", aggregate: "sum", alias: "revenue" }
       ],
+      joins: TO_CATEGORY,
       groupBy: [{ table: "category", column: "name" }]
     });
     expect(q.warnings).toEqual([expect.stringContaining("counted in more than one group")]);
@@ -123,6 +185,7 @@ describe("join fan-out warnings", () => {
 
   it("filtering on the 'many' side only: totals can be too high", () => {
     const q = revenueBy({
+      joins: TO_CATEGORY,
       filters: [{ table: "category", column: "name", op: "in", value: ["Action", "Comedy"] }]
     });
     expect(q.warnings).toEqual([expect.stringContaining("totals can be too high")]);
@@ -135,6 +198,7 @@ describe("join fan-out warnings", () => {
         { column: "customer_id", aggregate: "count_distinct", alias: "customers" },
         { column: "amount", aggregate: "max", alias: "biggest" }
       ],
+      joins: TO_CATEGORY,
       filters: [{ table: "category", column: "name", op: "eq", value: "Action" }]
     });
     expect(q.warnings).toEqual([]);

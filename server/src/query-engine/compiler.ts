@@ -1,6 +1,6 @@
 import type { ColumnCategory, DatabaseSchema } from "../database/schema-types";
 import { IntentValidationError } from "./errors";
-import { planJoins, type JoinStep } from "./join-planner";
+import { checkJoinPath, type JoinStep } from "./join-path";
 import { quoteIdent, quoteQualified } from "./quote";
 import { MAX_LIMIT, outputName, type QueryIntent, type SelectItem } from "./schema";
 import { validateIntent } from "./validator";
@@ -19,7 +19,7 @@ import { validateIntent } from "./validator";
  *     from the fixed lookup tables below, indexed by enum values Zod already checked.
  *     Nothing from the intent is ever copied into the SQL as-is.
  *
- * JOIN conditions come from the database's own foreign keys (join-planner.ts), never
+ * JOIN conditions come from the database's own foreign keys (join-path.ts), never
  * from the LLM.
  */
 
@@ -100,19 +100,11 @@ export function compileIntent(intent: QueryIntent, schema: DatabaseSchema): Comp
     return `$${values.length}`;
   };
 
-  // ---- joins ----
-  const referenced = new Set<string>([base]);
-  const note = (ref: { table?: string; column: string }) => {
-    if (ref.column !== "*") referenced.add(ref.table ?? base);
-  };
-  intent.select.forEach(note);
-  intent.filters.forEach(note);
-  intent.groupBy.forEach(note);
-
-  const plan = planJoins(schema, base, referenced);
+  // ---- joins: the listed tables, connected by their foreign keys ----
+  const plan = checkJoinPath(schema, base, intent.joins);
   if (!plan.ok) {
-    // validateIntent already checks reachability; this is a safety net.
-    throw new IntentValidationError("schema", [{ path: ["table"], message: `Cannot join: ${plan.unreachable.join(", ")}` }]);
+    // validateIntent already checks the join path; this is a safety net.
+    throw new IntentValidationError("schema", plan.issues.map((i) => ({ path: ["joins", i.index], message: i.message })));
   }
   const joins = plan.plan.steps;
   const qualify = joins.length > 0;

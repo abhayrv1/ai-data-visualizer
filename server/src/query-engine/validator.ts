@@ -1,6 +1,6 @@
 import type { ColumnCategory, ColumnInfo, DatabaseSchema } from "../database/schema-types";
 import type { IntentIssue } from "./errors";
-import { MAX_JOIN_HOPS, planJoins } from "./join-planner";
+import { checkJoinPath, connectedTables } from "./join-path";
 import { outputName, type Filter, type QueryIntent } from "./schema";
 
 /*
@@ -8,7 +8,7 @@ import { outputName, type Filter, type QueryIntent } from "./schema";
  *
  *  - Every table and column must exist in the introspected schema. This is the
  *    whitelist: only names Postgres itself told us about can reach the compiler.
- *  - Every referenced table must be reachable from the base table via foreign keys.
+ *  - Every table in `joins` must exist and have a foreign key to a table before it.
  *  - Operations must fit column types: no SUM over text, no month bucket on a number,
  *    no "length > 'abc'", no text search on a number.
  *  - Filter values must fit the column (numbers for number columns, real enum values...).
@@ -53,7 +53,7 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
 
   const base = intent.table;
   const hasAggregate = intent.select.some((s) => s.aggregate);
-  const referencedTables = new Set<string>();
+
 
   /**
    * Resolve { table?, column } to the column's metadata, recording an issue if the
@@ -68,7 +68,7 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
       });
       return undefined;
     }
-    referencedTables.add(tableName);
+
     const table = schema.tables[tableName];
     const col = table.columns.find((c) => c.name === ref.column);
     if (!col) {
@@ -162,17 +162,15 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
     });
   });
 
-  // ---- joins: every referenced table must be reachable through foreign keys ----
-  const joinResult = planJoins(schema, base, referencedTables);
-  if (!joinResult.ok) {
-    for (const table of joinResult.unreachable) {
-      issues.push({
-        path: ["table"],
-        message:
-          `Table "${table}" cannot be connected to "${base}" through foreign keys` +
-          ` (within ${MAX_JOIN_HOPS} joins). Use a different base table or answer "unanswerable".`
-      });
+  // ---- joins: every listed table must exist and connect by a foreign key ----
+  intent.joins.forEach((table, i) => {
+    if (!tableExists(table)) {
+      issues.push({ path: ["joins", i], message: `Unknown table "${table}".${suggest(table, tableNames)}` });
     }
+  });
+  const joinPath = checkJoinPath(schema, base, intent.joins);
+  if (!joinPath.ok) {
+    for (const { index, message } of joinPath.issues) issues.push({ path: ["joins", index], message });
   }
 
   return issues;
@@ -260,15 +258,17 @@ function checkScalar(col: ColumnInfo, value: unknown, path: Path, issues: Intent
 
 /**
  * " Column x exists in: a, b." — helps the LLM add the right `table`. Only tables
- * that can actually be joined to `exclude` are suggested (views have no foreign keys).
+ * with foreign keys are suggested (views can't be joined).
  */
 function otherTablesWith(column: string, exclude: string, schema: DatabaseSchema): string {
   const tables = Object.values(schema.tables)
     .filter((t) => t.name !== exclude && t.columns.some((c) => c.name === column))
     .map((t) => t.name)
-    .filter((name) => planJoins(schema, exclude, [name]).ok)
+    .filter((name) => connectedTables(schema, name).length > 0)
     .slice(0, 5);
-  return tables.length ? ` Column "${column}" exists in: ${tables.join(", ")} (set "table").` : "";
+  return tables.length
+    ? ` Column "${column}" exists in: ${tables.join(", ")} (set "table" and add it to "joins").`
+    : "";
 }
 
 /** " Did you mean "x"?" for close typos (helps the LLM self-correct), else "". */

@@ -12,10 +12,11 @@ import { z } from "zod";
  *   2. Meaning (validator.ts): tables and columns exist in the introspected schema,
  *      a join path exists, and values fit the column types.
  *
- * Joins: the LLM never writes join conditions. It just says which table a column
- * comes from ({ "table": "customer", "column": "first_name" }); the engine finds how
- * to connect that table to the base table by walking foreign keys (join-planner.ts).
- * This removes a whole class of LLM mistakes: invented or wrong join conditions.
+ * Joins: the LLM never writes join conditions. It lists the tables to join, in
+ * order ("joins": ["rental", "inventory", "film"]), and says which table a column
+ * comes from ({ "table": "film", "column": "title" }). join-path.ts checks that each
+ * listed table has a real foreign key to a table before it and builds the ON
+ * condition from that key, so invented or wrong join conditions are impossible.
  */
 
 // ---------- building blocks ----------
@@ -54,7 +55,7 @@ const Scalar = z.union([z.string().max(500), z.number(), z.boolean()]);
 
 /**
  * Which table a column belongs to. Omitted = the intent's base `table`.
- * Any other table is joined automatically along foreign keys.
+ * Any other table must be listed in `joins`.
  */
 const TableRef = Identifier.optional();
 
@@ -147,9 +148,13 @@ export const OrderByItem = z.strictObject({
 // ---------- the intent ----------
 
 export const MAX_LIMIT = 1000;
+/** Most joins one query may have (keeps queries readable and fast). */
+export const MAX_JOINS = 6;
 
 const IntentShape = z.strictObject({
   table: Identifier,
+  /** Tables to join, in order; each needs a foreign key to the base table or an earlier entry. */
+  joins: z.array(Identifier).max(MAX_JOINS).default([]),
   select: z.array(SelectItem).min(1).max(20),
   filters: z.array(Filter).max(20).default([]),
   groupBy: z.array(GroupByItem).max(10).default([]),
@@ -246,6 +251,26 @@ export const QueryIntent = IntentShape.superRefine((intent, ctx) => {
         });
       }
     });
+  }
+
+  // Every table a column comes from must be the base table or listed in joins
+  const available = new Set([intent.table, ...intent.joins]);
+  const refs: [string, number, { table?: string; column: string }][] = [
+    ...intent.select.map((r, i) => ["select", i, r] as [string, number, typeof r]),
+    ...intent.filters.map((r, i) => ["filters", i, r] as [string, number, typeof r]),
+    ...intent.groupBy.map((r, i) => ["groupBy", i, r] as [string, number, typeof r])
+  ];
+  for (const [section, i, ref] of refs) {
+    if (ref.table && !available.has(ref.table)) {
+      ctx.addIssue({
+        code: "custom",
+        path: [section, i, "table"],
+        message: `table "${ref.table}" is used but not joined; add it to "joins" (with any tables needed to connect it, in order)`
+      });
+    }
+  }
+  if (intent.joins.includes(intent.table)) {
+    ctx.addIssue({ code: "custom", path: ["joins"], message: `"${intent.table}" is the base table; don't list it in joins` });
   }
 
   // BETWEEN [low, high] with low > high matches nothing; almost certainly a mistake
