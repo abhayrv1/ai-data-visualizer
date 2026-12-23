@@ -133,8 +133,9 @@ describe("compileIntent — safety", () => {
 describe("compileIntent — all Phase 2 examples compile", () => {
   it.each(VALID_EXAMPLES.map((e) => [e.question, e] as const))("%s", (_q, example) => {
     const q = compile(example.intent);
-    // placeholders are exactly $1..$n, matching the values array
-    const placeholders = [...q.text.matchAll(/\$(\d+)/g)].map((m) => Number(m[1]));
+    // placeholders are exactly $1..$n, matching the values array (a period's dates are
+    // used several times, always through the same placeholder)
+    const placeholders = [...new Set([...q.text.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
     expect(placeholders).toEqual(q.values.map((_, i) => i + 1));
   });
 });

@@ -11,8 +11,8 @@ function errorText(error: z.ZodError): string {
 }
 
 describe("QueryIntent — valid examples", () => {
-  it("has 18 examples (10 single-table, 8 joins/advanced)", () => {
-    expect(VALID_EXAMPLES).toHaveLength(18);
+  it("has 27 examples (10 single-table, 8 joins/advanced, 9 calculations/related/periods)", () => {
+    expect(VALID_EXAMPLES).toHaveLength(27);
   });
 
   it.each(VALID_EXAMPLES.map((e) => [e.question, e] as const))("%s", (_q, example) => {

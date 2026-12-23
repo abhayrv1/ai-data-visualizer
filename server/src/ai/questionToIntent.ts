@@ -17,6 +17,8 @@ import { selectRelevantTables } from "./selectTables";
  *   3. If anything fails, send the exact errors back and ask ONCE more.
  *      LLMs fix most mistakes when told precisely what was wrong ("column titel does
  *      not exist, did you mean title?"). More retries rarely help and cost latency + money.
+ *      A valid intent that ignores the year in the question gets the same second
+ *      chance (but is still used if the retry is no better).
  *   4. Still wrong → give up with the errors (HTTP 422). Never "repair" the JSON ourselves.
  */
 
@@ -74,10 +76,24 @@ export async function questionToIntent(
   const messages: LlmMessage[] = [{ role: "user", text: buildUserMessage(question) }];
   const attempts: AttemptLog[] = [];
   let last: Extract<CheckResult, { ok: false }> | null = null;
+  /** Valid, but probably missing something; used if the retry doesn't improve on it. */
+  let fallback: { intent: QueryIntent; model: string } | null = null;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const { text: raw, model } = await llm.generateJson({ system, messages, jsonSchema });
-    const result = checkResponse(raw, schema); // throws UnanswerableQuestionError / ClarificationNeededError
+    let result: CheckResult;
+    try {
+      result = checkResponse(raw, schema); // throws UnanswerableQuestionError / ClarificationNeededError
+    } catch (error) {
+      if (fallback) break; // the first answer was usable; don't lose it to a change of mind
+      throw error;
+    }
+
+    const missingYear = result.ok && attempt < MAX_ATTEMPTS ? missingYearIssue(question, result.intent) : undefined;
+    if (result.ok && missingYear) {
+      fallback = { intent: result.intent, model };
+      result = { ok: false, stage: "schema", issues: [missingYear] };
+    }
 
     if (result.ok) {
       attempts.push({ attempt, model, ok: true });
@@ -90,7 +106,25 @@ export async function questionToIntent(
     messages.push({ role: "model", text: raw }, { role: "user", text: buildRetryMessage(result.issues) });
   }
 
+  if (fallback) return { ...fallback, attempts };
   throw new IntentValidationError(last!.stage, last!.issues);
+}
+
+/**
+ * "...in 2024" but no 2024 anywhere in the intent: the model forgot the date filter,
+ * and the user would get all years without noticing. One of several named years is
+ * enough ("2024 against 2023" with growth filters only 2024), and "after 2023" may
+ * correctly appear as 2024-01-01.
+ */
+export function missingYearIssue(question: string, intent: QueryIntent): IntentIssue | undefined {
+  const years = [...new Set(question.match(/\b(?:19|20)\d{2}\b/g) ?? [])];
+  if (years.length === 0) return undefined;
+  const json = JSON.stringify(intent);
+  if (years.some((y) => json.includes(y) || json.includes(String(Number(y) + 1)))) return undefined;
+  return {
+    path: ["intent", "filters"],
+    message: `The question names ${years.join(" and ")}, but the intent has no filter for it. Add the date filters (gte start, lt day after the end) and keep everything else.`
+  };
 }
 
 function checkResponse(raw: string, schema: DatabaseSchema): CheckResult {

@@ -1,6 +1,6 @@
 import type { IntentIssue } from "../query-engine/errors";
 import { VALID_EXAMPLES } from "../query-engine/examples";
-import { AGGREGATES, DATE_BUCKETS, MAX_LIMIT } from "../query-engine/schema";
+import { AGGREGATES, CALC_OPS, DATE_BUCKETS, INTENT_KEYS, MAX_LIMIT, type QueryIntentInput } from "../query-engine/schema";
 
 /*
  * Prompt design:
@@ -48,11 +48,8 @@ const CLARIFY_EXAMPLES = [
 /** Few-shot examples of the "unanswerable" path. */
 const UNANSWERABLE_EXAMPLES = [
   {
-    question: "Which customers have never rented a film?",
-    answer: {
-      unanswerable:
-        "Finding rows with NO matching rows in another table (anti-join) is not supported yet."
-    }
+    question: "Which customers live in Canada or have spent more than $200?",
+    answer: { unanswerable: "Combining different conditions with OR is not supported yet." }
   },
   {
     question: "What's the weather in Paris?",
@@ -66,9 +63,18 @@ const UNANSWERABLE_EXAMPLES = [
   }
 ];
 
+/**
+ * Keys in schema order. With structured output Gemini writes properties in the order
+ * of the schema and can't go back: examples with "growth" before "filters" taught it
+ * to skip straight to "growth", and the date filters silently disappeared.
+ */
+function inSchemaOrder(intent: QueryIntentInput): object {
+  return Object.fromEntries(INTENT_KEYS.filter((k) => intent[k] !== undefined).map((k) => [k, intent[k]]));
+}
+
 export function buildSystemPrompt(schemaText: string, now: Date = new Date()): string {
   const examples = [
-    ...VALID_EXAMPLES.map((e) => ({ question: e.question, answer: { intent: e.intent } })),
+    ...VALID_EXAMPLES.map((e) => ({ question: e.question, answer: { intent: inSchemaOrder(e.intent) } })),
     ...UNANSWERABLE_EXAMPLES,
     ...CLARIFY_EXAMPLES
   ]
@@ -89,6 +95,8 @@ A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defau
   "table": "<base table or view>",
   "joins"?: ["<table>", ...],   (tables to join, in order; see rule 2)
   "select": [ { "table"?, "column": "<column or * >", "aggregate"?: "<${AGGREGATES.join(" | ")}>", "bucket"?: "<${DATE_BUCKETS.join(" | ")}>", "alias"?: "<snake_case name>" } ],
+  "calculations"?: [ { "alias": "<snake_case name>", "op": "<${CALC_OPS.join(" | ")}>", "left": <operand>, "right": <operand>, "aggregate"?: "<sum | avg | min | max>", "hidden"?: true } ],   (see rule 16)
+     operand = { "table"?, "column": "<column>" } | { "table"?, "column": "<column or *>", "aggregate": "<aggregate>" } | { "field": "<alias of an aggregate or EARLIER calculation>" } | { "value": <number> }
   "filters"?: [
     { "table"?, "column", "op": "<eq | neq | gt | gte | lt | lte>", "value": <string | number | boolean> }
     | { "table"?, "column", "op": "<in | not_in>", "value": [<string | number>, ...] }
@@ -96,6 +104,9 @@ A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defau
     | { "table"?, "column", "op": "<contains | starts_with | ends_with>", "value": "<plain text, no wildcards>" }
     | { "table"?, "column", "op": "<is_null | is_not_null>" }
   ],
+  "related"?: [ { "match": "<none | some>", "joins": ["<table>", ...], "filters"?: [ <same as filters> ] } ],   (see rule 17)
+  "comparePeriods"?: { "table"?, "column": "<date column>", "current": {"from": "<ISO date>", "to": "<ISO date>"}, "previous": {"from", "to"} },   (see rule 18)
+  "growth"?: "<previous | year_ago>",   (see rule 18)
   "groupBy"?: [ { "table"?, "column", "bucket"?: "<unit>" } ],
   "having"?: [ { "field": "<alias of an aggregate in select>", "op": "<eq | neq | gt | gte | lt | lte>", "value": <number | ISO date> } ],
   "orderBy"?: [ { "field": "<alias or column name>", "direction": "<asc | desc>" } ],
@@ -114,10 +125,13 @@ A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defau
 9. Conditions on aggregated values ("customers who spent more than 150", "categories with over 60 films") go in "having", referencing the aggregate's alias.
 10. Give every aggregate and every column from another table a clear snake_case alias. "orderBy.field" must be an alias or selected column name (in aggregated queries, only those).
 11. "Top N" / "most" / "highest" → orderBy desc + limit N. Time series → order by the bucketed column asc. When listing people or things, include a readable name column, not just an id.
-12. Filters are combined with AND. OR between different columns, anti-joins ("never", "without any"), subqueries and arithmetic between columns or aggregates ("divided by", "price times quantity", "profit = revenue - cost", ratios, percentages of another column) are not supported: answer "unanswerable" instead of returning the parts.
+12. Filters are combined with AND. Not supported, so answer "unanswerable" instead of returning something similar: OR between different columns, comparing a row with an average or another row ("films longer than the average"), running totals, the top N within each group, forecasts and predictions.
 13. Prefer answering with a reasonable interpretation over refusing.
 14. If the question is about things this database doesn't contain (e.g. "films" when there is no film data), answer "unanswerable". Never substitute a different, unrelated column or value.
 15. Answer "clarify" ONLY when the question has several readings that give clearly different answers and none is the obvious default (e.g. "best customers": by money or by rentals?), or when it names no measure or subject at all ("show me the data"). Give 2-4 options; each option must be a complete, specific question about this database that you could answer with an intent. If one reading is the usual one (e.g. "most popular film" = most rentals), answer it instead of asking.
+16. Maths goes in "calculations", one step each. Columns are calculated per row, so add "aggregate" to combine the rows: revenue = {"op": "multiply", "left": {"column": "quantity"}, "right": {"column": "unit_price"}, "aggregate": "sum"}. When order lines have a quantity and a price, revenue is always quantity × price, never the sum of the price alone. Ratios divide two aggregates ("per customer", "average order value"); "percent" is left as a percentage of right; "percent_of_total" (only "left", an aggregate) is each group's share of all groups; "days_between" is left (the later date) minus right. Later steps can use earlier ones with "field"; mark steps the user didn't ask to see "hidden". "select" may be omitted if there is nothing else to show. having and orderBy may use a calculation's alias.
+17. Rows that have NO matching rows elsewhere ("never", "without any", "not ... in 2023", "didn't") → "related" with "match": "none"; rows that must have at least one, especially several independent ones ("rented in both June and July") → one "some" entry each. The base table is the thing being listed or counted (customers who never rented → table "customer", related joins ["rental"]). "joins" is a path that starts at a table with a foreign key to a table in the main query, as in rule 2; conditions on those rows go in that entry's "filters", with "table" set.
+18. Comparing time periods: for two given periods ("2024 vs 2023", "this month compared with last month") use "comparePeriods" with "from" inclusive and "to" exclusive, the later period as "current", and no filter or groupBy on that date column. For a trend where every period is compared with the one before ("month over month", "growth rate", "how did it change each quarter") or with the same period last year → group by the date bucket and set "growth" to "previous" or "year_ago"; if the question names a time range ("in 2024"), you must still add the date filters for exactly that range (2024 only: the earlier values are fetched automatically). Either way each aggregate gets the extra outputs <alias>_previous, <alias>_change and <alias>_change_pct, usable in having and orderBy ("which months fell by more than 10%" → having <alias>_change_pct lt -10). Don't calculate the change yourself.
 
 # Database schema
 ${schemaText}

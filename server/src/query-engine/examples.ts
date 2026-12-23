@@ -8,7 +8,8 @@ import type { QueryIntentInput } from "./schema";
  *  - few-shot examples in the LLM prompt (Phase 4)
  *  - the seed of the accuracy benchmark (Phase 9)
  *
- * The first 10 use one table; the rest use joins, HAVING, IN, BETWEEN and text search.
+ * The first 10 use one table, the next 8 use joins, HAVING, IN, BETWEEN and text
+ * search, and the last 9 use calculations, related rows and period comparisons.
  */
 
 export interface IntentExample {
@@ -280,6 +281,162 @@ export const VALID_EXAMPLES: IntentExample[] = [
       groupBy: [{ column: "rating" }],
       orderBy: [{ field: "films", direction: "desc" }]
     }
+  },
+
+  // ---------- calculations ----------
+  {
+    question: "For each rating, how much more does a film cost to replace than to rent, on average?",
+    expectedChart: "bar",
+    // per-row maths, then averaged over the group
+    intent: {
+      table: "film",
+      select: [{ column: "rating" }],
+      calculations: [
+        { alias: "avg_cost_gap", op: "subtract", left: { column: "replacement_cost" }, right: { column: "rental_rate" }, aggregate: "avg" }
+      ],
+      groupBy: [{ column: "rating" }],
+      orderBy: [{ field: "avg_cost_gap", direction: "desc" }]
+    }
+  },
+  {
+    question: "What was the average revenue per paying customer each month in 2023?",
+    expectedChart: "line",
+    // one aggregate divided by another
+    intent: {
+      table: "payment",
+      select: [{ column: "payment_date", bucket: "month", alias: "month" }],
+      calculations: [
+        {
+          alias: "revenue_per_customer",
+          op: "divide",
+          left: { column: "amount", aggregate: "sum" },
+          right: { column: "customer_id", aggregate: "count_distinct" }
+        }
+      ],
+      filters: [
+        { column: "payment_date", op: "gte", value: "2023-01-01" },
+        { column: "payment_date", op: "lt", value: "2024-01-01" }
+      ],
+      groupBy: [{ column: "payment_date", bucket: "month" }],
+      orderBy: [{ field: "month", direction: "asc" }]
+    }
+  },
+  {
+    question: "What percentage of all films does each rental duration make up?",
+    expectedChart: "pie",
+    intent: {
+      table: "film",
+      select: [{ column: "rental_duration" }],
+      calculations: [{ alias: "percent_of_films", op: "percent_of_total", left: { column: "*", aggregate: "count" } }],
+      groupBy: [{ column: "rental_duration" }],
+      orderBy: [{ field: "percent_of_films", direction: "desc" }]
+    }
+  },
+  {
+    question: "How many days do customers keep a film on average?",
+    expectedChart: "number",
+    intent: {
+      table: "rental",
+      calculations: [
+        { alias: "avg_days_kept", op: "days_between", left: { column: "return_date" }, right: { column: "rental_date" }, aggregate: "avg" }
+      ]
+    }
+  },
+
+  // ---------- related rows: has none / has some ----------
+  {
+    question: "Which films have never been rented?",
+    expectedChart: "table",
+    intent: {
+      table: "film",
+      select: [{ column: "title" }],
+      related: [{ match: "none", joins: ["inventory", "rental"] }],
+      orderBy: [{ field: "title", direction: "asc" }]
+    }
+  },
+  {
+    question: "How many customers rented something in 2022 but nothing in 2025?",
+    expectedChart: "number",
+    intent: {
+      table: "customer",
+      select: [{ column: "*", aggregate: "count", alias: "customers" }],
+      related: [
+        {
+          match: "some",
+          joins: ["rental"],
+          filters: [
+            { table: "rental", column: "rental_date", op: "gte", value: "2022-01-01" },
+            { table: "rental", column: "rental_date", op: "lt", value: "2023-01-01" }
+          ]
+        },
+        {
+          match: "none",
+          joins: ["rental"],
+          filters: [
+            { table: "rental", column: "rental_date", op: "gte", value: "2025-01-01" },
+            { table: "rental", column: "rental_date", op: "lt", value: "2026-01-01" }
+          ]
+        }
+      ]
+    }
+  },
+
+  // ---------- period comparisons ----------
+  {
+    question: "Compare 2024 revenue with 2023 for each film rating",
+    expectedChart: "bar",
+    intent: {
+      table: "payment",
+      joins: ["rental", "inventory", "film"],
+      select: [
+        { table: "film", column: "rating", alias: "rating" },
+        { column: "amount", aggregate: "sum", alias: "revenue" }
+      ],
+      comparePeriods: {
+        column: "payment_date",
+        current: { from: "2024-01-01", to: "2025-01-01" },
+        previous: { from: "2023-01-01", to: "2024-01-01" }
+      },
+      groupBy: [{ table: "film", column: "rating" }],
+      orderBy: [{ field: "revenue", direction: "desc" }]
+    }
+  },
+  {
+    question: "How did the number of rentals change month over month in 2023?",
+    expectedChart: "bar",
+    intent: {
+      table: "rental",
+      select: [
+        { column: "rental_date", bucket: "month", alias: "month" },
+        { column: "*", aggregate: "count", alias: "rentals" }
+      ],
+      growth: "previous",
+      filters: [
+        { column: "rental_date", op: "gte", value: "2023-01-01" },
+        { column: "rental_date", op: "lt", value: "2024-01-01" }
+      ],
+      groupBy: [{ column: "rental_date", bucket: "month" }],
+      orderBy: [{ field: "month", direction: "asc" }]
+    }
+  },
+  {
+    question: "How did monthly revenue in 2025 compare with the same months a year earlier?",
+    expectedChart: "line",
+    // only 2025 is filtered: the engine fetches 2024 itself
+    intent: {
+      table: "payment",
+      select: [
+        { column: "payment_date", bucket: "month", alias: "month" },
+        { column: "amount", aggregate: "sum", alias: "revenue" }
+      ],
+      growth: "year_ago",
+      filters: [
+        { column: "payment_date", op: "gte", value: "2025-01-01" },
+        { column: "payment_date", op: "lt", value: "2026-01-01" }
+      ],
+      groupBy: [{ column: "payment_date", bucket: "month" }],
+      orderBy: [{ field: "month", direction: "asc" }]
+    }
   }
 ];
 
@@ -434,5 +591,76 @@ export const INVALID_EXAMPLES: InvalidExample[] = [
       select: [{ column: "amount", aggregate: "sum", bucket: "month" }]
     },
     expectedError: "bucket can only be used on a non-aggregated column"
+  },
+  {
+    why: "a formula written as text instead of calculation steps",
+    intent: { table: "film", select: [], calculations: [{ alias: "x", formula: "replacement_cost / rental_rate" }] },
+    expectedError: "calculations"
+  },
+  {
+    why: "an operator that isn't on the list",
+    intent: {
+      table: "film",
+      calculations: [{ alias: "x", op: "power", left: { column: "length" }, right: { value: 2 } }]
+    },
+    expectedError: "calculations.0.op"
+  },
+  {
+    why: "per-row column mixed with an aggregate",
+    intent: {
+      table: "payment",
+      calculations: [
+        { alias: "x", op: "divide", left: { column: "amount", aggregate: "sum" }, right: { column: "customer_id" } }
+      ]
+    },
+    expectedError: "mixes a per-row column with an aggregate"
+  },
+  {
+    why: "per-row calculation shown in an aggregated query",
+    intent: {
+      table: "film",
+      select: [{ column: "*", aggregate: "count" }],
+      calculations: [{ alias: "gap", op: "subtract", left: { column: "replacement_cost" }, right: { column: "rental_rate" } }]
+    },
+    expectedError: "calculated per row in an aggregated query"
+  },
+  {
+    why: "calculation built on a later one",
+    intent: {
+      table: "payment",
+      calculations: [
+        { alias: "a", op: "add", left: { field: "b" }, right: { value: 1 } },
+        { alias: "b", op: "add", left: { column: "amount", aggregate: "sum" }, right: { value: 1 } }
+      ]
+    },
+    expectedError: '"b" is not an aggregate\'s alias or an EARLIER calculation'
+  },
+  {
+    why: "comparePeriods together with a date filter that would cut one period",
+    intent: {
+      table: "payment",
+      select: [{ column: "amount", aggregate: "sum" }],
+      filters: [{ column: "payment_date", op: "gte", value: "2024-01-01" }],
+      comparePeriods: {
+        column: "payment_date",
+        current: { from: "2024-01-01", to: "2025-01-01" },
+        previous: { from: "2023-01-01", to: "2024-01-01" }
+      }
+    },
+    expectedError: "remove this filter"
+  },
+  {
+    why: "growth without a date bucket to grow over",
+    intent: { table: "payment", select: [{ column: "amount", aggregate: "sum" }], growth: "previous" },
+    expectedError: "growth needs exactly one groupBy with a date bucket"
+  },
+  {
+    why: "filter in a related condition on a table outside its path",
+    intent: {
+      table: "customer",
+      select: [{ column: "last_name" }],
+      related: [{ match: "none", joins: ["rental"], filters: [{ table: "film", column: "title", op: "eq", value: "X" }] }]
+    },
+    expectedError: "not in this condition's joins"
   }
 ];

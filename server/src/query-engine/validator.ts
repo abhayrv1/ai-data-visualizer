@@ -1,7 +1,8 @@
 import type { ColumnCategory, ColumnInfo, DatabaseSchema } from "../database/schema-types";
 import type { IntentIssue } from "./errors";
-import { checkJoinPath, connectedTables } from "./join-path";
-import { outputName, type Filter, type QueryIntent } from "./schema";
+import { checkJoinPath, checkRelatedPath, connectedTables } from "./join-path";
+import { comparesPeriods, isAggregated, outputNames } from "./measures";
+import { outputName, type Filter, type Operand, type QueryIntent } from "./schema";
 
 /*
  * Does the (already shape-valid) intent make sense for THIS database?
@@ -9,6 +10,7 @@ import { outputName, type Filter, type QueryIntent } from "./schema";
  *  - Every table and column must exist in the introspected schema. This is the
  *    whitelist: only names Postgres itself told us about can reach the compiler.
  *  - Every table in `joins` must exist and have a foreign key to a table before it.
+ *  - Calculations need numbers (dates for days_between); compared periods need dates.
  *  - Operations must fit column types: no SUM over text, no month bucket on a number,
  *    no "length > 'abc'", no text search on a number.
  *  - Filter values must fit the column (numbers for number columns, real enum values...).
@@ -52,8 +54,7 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
   }
 
   const base = intent.table;
-  const hasAggregate = intent.select.some((s) => s.aggregate);
-
+  const hasAggregate = isAggregated(intent);
 
   /**
    * Resolve { table?, column } to the column's metadata, recording an issue if the
@@ -107,6 +108,47 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
     }
   });
 
+  // ---- calculations ----
+  /** What kind of value an operand is, or undefined if it's broken (already reported). */
+  const operandCategory = (o: Operand, path: Path): { category: ColumnCategory; name: string; dataType?: string } | undefined => {
+    if (o.value !== undefined) return { category: "number", name: String(o.value) };
+    if (o.field !== undefined) {
+      // Calculations always give numbers; an aggregate can be a date (min/max of a date column).
+      const item = intent.select.find((s) => s.aggregate && outputName(s) === o.field);
+      return { category: item ? aggregateCategory(item, base, schema) : "number", name: o.field };
+    }
+    if (o.column === "*") return { category: "number", name: "count" };
+    const col = lookup({ table: o.table, column: o.column! }, path);
+    if (!col) return undefined;
+    if (o.aggregate && !AGGREGATE_ALLOWED[o.aggregate].includes(col.category)) {
+      issues.push({ path: [...path, "aggregate"], message: `Cannot use ${o.aggregate} on "${col.name}" (${col.dataType}).` });
+      return undefined;
+    }
+    const counts = o.aggregate === "count" || o.aggregate === "count_distinct";
+    return { category: counts ? "number" : col.category, name: col.name, dataType: col.dataType };
+  };
+
+  intent.calculations.forEach((calc, i) => {
+    const needs: ColumnCategory = calc.op === "days_between" ? "datetime" : "number";
+    for (const side of ["left", "right"] as const) {
+      const operand = calc[side];
+      if (!operand) continue;
+      const path = ["calculations", i, side];
+      const got = operandCategory(operand, path);
+      if (!got) continue;
+      if (got.category !== needs || /^time( |\(|$)/.test(got.dataType ?? "")) {
+        issues.push({
+          path,
+          message:
+            needs === "datetime"
+              ? `days_between needs two dates; "${got.name}" is ${got.dataType ?? got.category}.`
+              : `${calc.op} needs numbers; "${got.name}" is ${got.category}.` +
+                (got.category === "datetime" ? ' For the time between two dates use "days_between".' : "")
+        });
+      }
+    }
+  });
+
   // ---- groupBy ----
   intent.groupBy.forEach((g, i) => {
     const col = lookup(g, ["groupBy", i]);
@@ -128,23 +170,77 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
     if (col) checkFilter(col, f, ["filters", i], issues);
   });
 
+  // ---- related rows ("has none" / "has some") ----
+  intent.related.forEach((r, i) => {
+    const unknown = r.joins.map((t, j) => [t, j] as const).filter(([t]) => !tableExists(t));
+    for (const [t, j] of unknown) {
+      issues.push({ path: ["related", i, "joins", j], message: `Unknown table "${t}".${suggest(t, tableNames)}` });
+    }
+    if (unknown.length === 0) {
+      const available = [base, ...intent.joins.filter(tableExists)];
+      const path = checkRelatedPath(schema, available, r.joins);
+      if (!path.ok) {
+        for (const { index, message } of path.issues) issues.push({ path: ["related", i, "joins", index], message });
+      }
+    }
+    r.filters.forEach((f, j) => {
+      const table = f.table ?? r.joins[r.joins.length - 1];
+      if (!tableExists(table)) return; // reported above
+      const path = ["related", i, "filters", j];
+      const col = lookup({ table, column: f.column }, path);
+      if (col) checkFilter(col, f, path, issues);
+    });
+  });
+
+  // ---- period comparisons ----
+  if (comparesPeriods(intent)) {
+    for (const s of intent.select) {
+      if (s.aggregate && s.column !== "*" && aggregateCategory(s, base, schema) !== "number") {
+        issues.push({ path: ["select"], message: `"${outputName(s)}" is not a number, so periods can't be compared.` });
+      }
+    }
+  }
+  if (intent.comparePeriods) {
+    const { current, previous, ...ref } = intent.comparePeriods;
+    const col = lookup(ref, ["comparePeriods"]);
+    if (col && col.category !== "datetime") {
+      issues.push({ path: ["comparePeriods", "column"], message: `"${col.name}" is ${col.category}, not a date/time column.` });
+    }
+    let datesOk = true;
+    for (const [name, period] of [["current", current], ["previous", previous]] as const) {
+      for (const end of ["from", "to"] as const) {
+        if (isIsoDate(period[end])) continue;
+        datesOk = false;
+        issues.push({ path: ["comparePeriods", name, end], message: 'Must be an ISO date like "2022-06-01".' });
+      }
+    }
+    if (datesOk) {
+      const time = (v: string) => Date.parse(v.replace(" ", "T"));
+      for (const [name, period] of [["current", current], ["previous", previous]] as const) {
+        if (time(period.from) >= time(period.to)) {
+          issues.push({ path: ["comparePeriods", name], message: '"from" must be before "to" ("to" is the day after the period ends).' });
+        }
+      }
+      if (time(previous.from) >= time(current.from)) {
+        issues.push({ path: ["comparePeriods"], message: '"previous" must be the earlier period and "current" the later one.' });
+      }
+    }
+  }
+
   // ---- having ----
   intent.having.forEach((h, i) => {
+    // Calculations and period changes are always numbers.
     const item = intent.select.find((s) => s.aggregate && outputName(s) === h.field);
-    if (!item) return; // Zod already reported it
-    const isNumeric =
-      item.aggregate === "count" || item.aggregate === "count_distinct" ||
-      item.aggregate === "sum" || item.aggregate === "avg" ||
-      lookupCategory(schema, item.table ?? base, item.column) === "number";
-    if (isNumeric && typeof h.value !== "number") {
+    const category = item ? aggregateCategory(item, base, schema) : "number";
+    if (category === "number" && typeof h.value !== "number") {
       issues.push({ path: ["having", i, "value"], message: `"${h.field}" is a number; value must be a number.` });
-    } else if (!isNumeric && lookupCategory(schema, item.table ?? base, item.column) === "datetime" && !isIsoDate(h.value)) {
+    } else if (category === "datetime" && !isIsoDate(h.value)) {
       issues.push({ path: ["having", i, "value"], message: `"${h.field}" is a date; value must be an ISO date like "2022-06-01".` });
     }
   });
 
   // ---- orderBy ----
-  const outputs = new Set(intent.select.map(outputName));
+  const outputs = new Set(outputNames(intent));
   const baseColumns = new Set(schema.tables[base].columns.map((c) => c.name));
   intent.orderBy.forEach((o, i) => {
     if (outputs.has(o.field)) return;
@@ -176,8 +272,14 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
   return issues;
 }
 
-function lookupCategory(schema: DatabaseSchema, table: string, column: string): ColumnCategory | undefined {
-  return schema.tables[table]?.columns.find((c) => c.name === column)?.category;
+/** What an aggregated select item returns: counts, sums and averages are numbers, min/max keep the column's type. */
+export function aggregateCategory(
+  item: { table?: string; column: string; aggregate?: string },
+  base: string,
+  schema: DatabaseSchema
+): ColumnCategory {
+  if (item.aggregate !== "min" && item.aggregate !== "max") return "number";
+  return schema.tables[item.table ?? base]?.columns.find((c) => c.name === item.column)?.category ?? "other";
 }
 
 function checkFilter(col: ColumnInfo, f: Filter, path: Path, issues: IntentIssue[]) {

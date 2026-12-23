@@ -108,6 +108,51 @@ describe.skipIf(!hasDatabase)("engine against live Pagila", () => {
     for (const r of rows) expect(r.total_spent as number).toBeGreaterThan(300);
   });
 
+  it("monthly growth starts with the month before the requested range, and hides it", async () => {
+    const { rows } = await runIntent(VALID_EXAMPLES[25].intent); // rentals month over month, 2023
+    expect(rows).toHaveLength(12);
+    expect(rows[0]).toMatchObject({ month: "2023-01-01" });
+    const december = await runIntent({
+      table: "rental",
+      select: [{ column: "*", aggregate: "count", alias: "n" }],
+      filters: [
+        { column: "rental_date", op: "gte", value: "2022-12-01" },
+        { column: "rental_date", op: "lt", value: "2023-01-01" }
+      ]
+    });
+    expect(rows[0].rentals_previous).toBe(december.rows[0].n);
+    for (let i = 1; i < 12; i++) expect(rows[i].rentals_previous).toBe(rows[i - 1].rentals);
+  });
+
+  it("a gap in the data gives no previous value, not the wrong month", async () => {
+    const { rows } = await runIntent({
+      table: "rental",
+      select: [{ column: "rental_date", bucket: "day", alias: "day" }, { column: "*", aggregate: "count", alias: "n" }],
+      groupBy: [{ column: "rental_date", bucket: "day" }],
+      growth: "previous",
+      orderBy: [{ field: "day" }]
+    });
+    const day = (v: unknown) => Date.parse(v as string) / 86_400_000;
+    let gaps = 0;
+    for (let i = 1; i < rows.length; i++) {
+      const consecutive = day(rows[i].day) - day(rows[i - 1].day) === 1;
+      if (!consecutive) gaps++;
+      expect(rows[i].n_previous).toBe(consecutive ? rows[i - 1].n : null);
+    }
+    expect(gaps).toBeGreaterThan(0); // the data really has missing days
+  });
+
+  it("films with and without rentals add up to all films", async () => {
+    const count = async (match: string) =>
+      (await runIntent({ table: "film", select: [{ column: "*", aggregate: "count", alias: "n" }], related: [{ match, joins: ["inventory", "rental"] }] })).rows[0].n as number;
+    expect((await count("none")) + (await count("some"))).toBe(1000);
+  });
+
+  it("shares add up to 100%", async () => {
+    const { rows } = await runIntent(VALID_EXAMPLES[20].intent);
+    expect(rows.reduce((acc, r) => acc + (r.percent_of_films as number), 0)).toBeCloseTo(100, 6);
+  });
+
   it("an injection attempt in a value is just a string that matches nothing", async () => {
     const { rows } = await runIntent({
       table: "film",

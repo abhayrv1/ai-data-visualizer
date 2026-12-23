@@ -135,4 +135,32 @@ describe("questionToIntent", () => {
     const result = await questionToIntent("Best customers?", schema, llm);
     expect(result.attempts.map((a) => a.ok)).toEqual([false, true]);
   });
+
+  describe("a year in the question that the intent ignores", () => {
+    const intent = (filters: object[]) =>
+      JSON.stringify({ intent: { table: "rental", select: [{ column: "*", aggregate: "count", alias: "n" }], filters } });
+    const in2024 = intent([{ column: "rental_date", op: "gte", value: "2024-01-01" }, { column: "rental_date", op: "lt", value: "2025-01-01" }]);
+
+    it("asks again, naming the year", async () => {
+      const llm = new FakeLlm([intent([]), in2024]);
+      const result = await questionToIntent("How many rentals in 2024?", schema, llm);
+      expect(result.intent.filters).toHaveLength(2);
+      expect(llm.requests[1].messages.at(-1)?.text).toContain("The question names 2024");
+    });
+
+    it("keeps the first answer if the retry is worse", async () => {
+      for (const second of ["not json", JSON.stringify({ unanswerable: "Hmm." }), intent([])]) {
+        const result = await questionToIntent("How many rentals in 2024?", schema, new FakeLlm([intent([]), second]));
+        expect(result.intent.table).toBe("rental");
+      }
+    });
+
+    it("is satisfied by one of the years, and by the day after 'after 2023'", async () => {
+      for (const q of ["Rentals in 2024 against 2022?", "Rentals after 2023?"]) {
+        const llm = new FakeLlm([in2024]);
+        await questionToIntent(q, schema, llm);
+        expect(llm.requests).toHaveLength(1);
+      }
+    });
+  });
 });

@@ -50,7 +50,17 @@ export type JoinPathResult =
   | { ok: true; plan: JoinPlan }
   | { ok: false; issues: { index: number; message: string }[] };
 
-export function checkJoinPath(schema: DatabaseSchema, baseTable: string, joins: string[]): JoinPathResult {
+/**
+ * `prefer`: which table to connect to when several qualify. "earliest" (main query)
+ * keeps joins close to the base table; "latest" (related rows) follows the path as
+ * written: customer → rental → payment means payments OF THAT rental.
+ */
+export function checkJoinPath(
+  schema: DatabaseSchema,
+  baseTable: string,
+  joins: string[],
+  prefer: "earliest" | "latest" = "earliest"
+): JoinPathResult {
   const inQuery = [baseTable];
   const steps: JoinStep[] = [];
   const issues: { index: number; message: string }[] = [];
@@ -63,7 +73,7 @@ export function checkJoinPath(schema: DatabaseSchema, baseTable: string, joins: 
     }
 
     // First table already in the query that has a foreign key with this one.
-    for (const joinedTo of inQuery) {
+    for (const joinedTo of prefer === "latest" ? [...inQuery].reverse() : inQuery) {
       const fks = foreignKeysBetween(schema, table, joinedTo);
       if (fks.length === 0) continue;
       steps.push(toStep(schema, table, joinedTo, fks[0]));
@@ -84,6 +94,21 @@ export function checkJoinPath(schema: DatabaseSchema, baseTable: string, joins: 
   });
 
   return issues.length ? { ok: false, issues } : { ok: true, plan: { baseTable, steps } };
+}
+
+export type RelatedPathResult =
+  | { ok: true; anchor: string; steps: JoinStep[] }
+  | { ok: false; issues: { index: number; message: string }[] };
+
+/**
+ * Path of a "has some / has none" condition. It starts at the first table of the main
+ * query (`available`, in order) that has a foreign key with the path's first table.
+ */
+export function checkRelatedPath(schema: DatabaseSchema, available: string[], joins: string[]): RelatedPathResult {
+  const anchor =
+    available.find((t) => t !== joins[0] && foreignKeysBetween(schema, joins[0], t).length > 0) ?? available[0];
+  const result = checkJoinPath(schema, anchor, joins, "latest");
+  return result.ok ? { ok: true, anchor, steps: result.plan.steps } : result;
 }
 
 /** Foreign keys linking two tables (either direction), conventional names first. */
