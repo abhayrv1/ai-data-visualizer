@@ -185,3 +185,63 @@ describe('selectChart — automatic choice', () => {
     expect(spec.reason).toContain('"month" is a date')
   })
 })
+
+describe('selectChart — calculations and period comparisons', () => {
+  const calc = (name: string, extra: Partial<OutputColumn> = {}) => col(name, 'number', { calculated: true, ...extra })
+  const compared = (period: string) => [
+    sum('revenue'),
+    col('revenue_previous', 'number', { aggregate: 'sum', role: 'previous', period }),
+    col('revenue_change', 'number', { aggregate: 'sum', role: 'change' }),
+    col('revenue_change_pct', 'number', { aggregate: 'sum', role: 'change_pct', unit: 'percent' }),
+  ]
+  const names = (spec: ReturnType<typeof selectChart>) => spec.measures.map((m) => m.name)
+  const values = { revenue: 10, revenue_previous: 8, revenue_change: 2, revenue_change_pct: 25 }
+
+  it('a ratio per grouped number → the grouped number is a label, not a measure', () => {
+    const spec = selectChart([col('rental_duration', 'number'), calc('cost_per_film')], rowsOf(5, (i) => ({ rental_duration: i, cost_per_film: i })))
+    expect(names(spec)).toEqual(['cost_per_film'])
+    expect(spec.type).toBe('bar')
+  })
+
+  it('per-row calculation → plots the result, not its inputs', () => {
+    const spec = selectChart(
+      [col('title', 'text'), col('replacement_cost', 'number'), calc('gap', { perRow: true })],
+      rowsOf(10, (i) => ({ title: `t${i}`, replacement_cost: 20, gap: i })),
+    )
+    expect(names(spec)).toEqual(['gap'])
+  })
+
+  it('shares → pie only when they add up to 100%', () => {
+    const columns = [col('rating', 'text'), count('films'), calc('share', { role: 'share', unit: 'percent' })]
+    const all = selectChart(columns, rowsOf(4, (i) => ({ rating: `${i}`, films: 5, share: 25 })))
+    expect(all.type).toBe('pie')
+    expect(names(all)).toEqual(['share']) // not next to the counts, on the same axis
+    const some = selectChart(columns, rowsOf(3, (i) => ({ rating: `${i}`, films: 5, share: 25 })))
+    expect(some.type).toBe('bar')
+    expect(some.available).not.toContain('pie')
+  })
+
+  it('two periods per category → bars side by side, without the change columns', () => {
+    const spec = selectChart([col('rating', 'text'), ...compared('2023')], rowsOf(5, (i) => ({ rating: `${i}`, ...values })))
+    expect(spec.type).toBe('bar')
+    expect(names(spec)).toEqual(['revenue', 'revenue_previous'])
+  })
+
+  it('two periods in total → all four big numbers', () => {
+    const spec = selectChart(compared('2023'), [values])
+    expect(spec.type).toBe('number')
+    expect(spec.measures).toHaveLength(4)
+  })
+
+  it('month over month → columns with the change in %', () => {
+    const spec = selectChart([col('month', 'datetime', { bucket: 'month' }), ...compared('previous month')], rowsOf(12, (i) => ({ month: `2023-${i}`, ...values })))
+    expect(spec.type).toBe('bar')
+    expect(names(spec)).toEqual(['revenue_change_pct'])
+  })
+
+  it('compared with a year earlier → two lines', () => {
+    const spec = selectChart([col('month', 'datetime', { bucket: 'month' }), ...compared('a year earlier')], rowsOf(12, (i) => ({ month: `2023-${i}`, ...values })))
+    expect(spec.type).toBe('line')
+    expect(names(spec)).toEqual(['revenue', 'revenue_previous'])
+  })
+})

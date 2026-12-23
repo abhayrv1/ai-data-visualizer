@@ -16,7 +16,7 @@ import {
   YAxis,
 } from 'recharts'
 import type { OutputColumn, Row } from '../api/types'
-import { describeMeasure, formatCompact, formatDate, formatNumber, formatValue, rowLabel } from './format'
+import { describeMeasure, formatCompact, formatDate, formatMeasure, formatNumber, formatValue, rowLabel } from './format'
 import { isIdLike, type ChartSpec, type ChartType } from './selectChart'
 import './ChartView.css'
 
@@ -39,6 +39,7 @@ const TOOLTIP_PROPS = {
   labelStyle: { color: 'var(--text)', fontWeight: 600, marginBottom: 4 },
   itemStyle: { color: 'var(--text-secondary)', padding: 0 },
   cursor: { fill: 'var(--surface-hover)' },
+  itemSorter: () => 0, // same order as the bars, not alphabetical
 }
 
 interface ChartViewProps {
@@ -89,7 +90,8 @@ function toData(spec: ChartSpec, rows: Row[], labelColumns: OutputColumn[] = spe
 
 function SeriesLegend({ spec }: { spec: ChartSpec }) {
   if (spec.measures.length < 2) return null
-  return <Legend wrapperStyle={{ fontSize: 13, color: 'var(--text-secondary)' }} formatter={(v) => <span style={{ color: 'var(--text-secondary)' }}>{v}</span>} />
+  // itemSorter null: same order as the bars (the default is alphabetical)
+  return <Legend itemSorter={null} wrapperStyle={{ fontSize: 13, color: 'var(--text-secondary)' }} formatter={(v) => <span style={{ color: 'var(--text-secondary)' }}>{v}</span>} />
 }
 
 const tooltipValue = (value: unknown, name: unknown): [string, string] => [formatNumber(value), String(name)]
@@ -216,7 +218,7 @@ function PieView({ spec, rows, animate }: ViewProps) {
               <Cell key={d.label} fill={SERIES_COLORS[i % SERIES_COLORS.length]} />
             ))}
           </Pie>
-          {animate && <Tooltip {...TOOLTIP_PROPS} formatter={(v, name) => [`${formatNumber(v)} (${percent(Number(v), total)})`, String(name)]} />}
+          {animate && <Tooltip {...TOOLTIP_PROPS} formatter={(v, name) => [measure.role === 'share' ? percent(Number(v), total) : `${formatNumber(v)} (${percent(Number(v), total)})`, String(name)]} />}
         </PieChart>
       </ResponsiveContainer>
       <ul className="pie__legend">
@@ -224,7 +226,8 @@ function PieView({ spec, rows, animate }: ViewProps) {
           <li key={d.label}>
             <span className="pie__swatch" style={{ background: SERIES_COLORS[i % SERIES_COLORS.length] }} />
             <span className="pie__name">{d.label}</span>
-            <span className="pie__value">{formatNumber(d[measure.name])}</span>
+            {/* A share is its own percentage; don't print it twice. */}
+            <span className="pie__value">{measure.role === 'share' ? '' : formatNumber(d[measure.name])}</span>
             <span className="pie__share">{percent(Number(d[measure.name]), total)}</span>
           </li>
         ))}
@@ -289,7 +292,7 @@ function NumberView({ spec, rows }: { spec: ChartSpec; rows: Row[] }) {
     <div className="big-numbers">
       {spec.measures.map((m) => (
         <div key={m.name} className="big-number">
-          <span className="big-number__value">{formatNumber(row[m.name])}</span>
+          <span className="big-number__value">{formatMeasure(row[m.name], m)}</span>
           <span className="big-number__label">{describeMeasure(m)}</span>
         </div>
       ))}

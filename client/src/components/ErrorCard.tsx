@@ -27,7 +27,7 @@ function copyFor(error: AppError): Copy {
         body: error.message,
         tips: [
           'Ask about one kind of thing at a time, e.g. "Revenue per category".',
-          'Questions about what never happened ("customers who never rented") aren\'t supported yet.',
+          'Not supported yet: "either ... or ..." across different columns, comparing with an average, and forecasts.',
         ],
       }
     case 'invalid_intent':

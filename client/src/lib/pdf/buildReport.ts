@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
 import type { QueryResult } from '../../api/types'
-import { describeMeasure, formatNumber, rowLabel } from '../../charts/format'
+import { describeMeasure, formatMeasure, formatNumber, rowLabel } from '../../charts/format'
 import type { ChartSpec, ChartType } from '../../charts/selectChart'
 import { EXPORT_WIDTH, PRINT_COLORS } from './chartSvg'
 import { describeParams, formatGeneratedAt, pdfSafe, tableContent } from './reportContent'
@@ -209,7 +209,7 @@ export async function buildReport(input: ReportInput, chart: ChartGraphic | null
       doc.setTextColor(COLOR.text)
       const name = doc.splitTextToSize(pdfSafe(rowLabel(row, spec.labelColumns)), right - x - 120)[0] as string
       doc.text(name, x + 15, rowY, { baseline: 'top' })
-      doc.text(formatNumber(row[measure.name]), right - 48, rowY, { baseline: 'top', align: 'right' })
+      if (measure.role !== 'share') doc.text(formatNumber(row[measure.name]), right - 48, rowY, { baseline: 'top', align: 'right' })
       doc.setTextColor(COLOR.muted)
       const share = total > 0 ? `${((values[i] / total) * 100).toFixed(1)}%` : '—'
       doc.text(share, right, rowY, { baseline: 'top', align: 'right' })
@@ -226,7 +226,7 @@ export async function buildReport(input: ReportInput, chart: ChartGraphic | null
       if (i > 0 && i % columns === 0) y += 64
       ensureSpace(64)
       const x = MARGIN + (i % columns) * cellWidth
-      const value = pdfSafe(formatNumber(row[m.name]))
+      const value = pdfSafe(formatMeasure(row[m.name], m))
       // Shrink long values so neighbours never touch.
       let size = 30
       setStyle({ size, bold: true })

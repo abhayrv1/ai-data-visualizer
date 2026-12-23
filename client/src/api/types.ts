@@ -16,6 +16,15 @@ export interface OutputColumn {
   sourceColumn: string
   aggregate?: Aggregate
   bucket?: DateBucket
+  /** Result of a calculation (quantity × price, a ratio...); its name describes it. */
+  calculated?: boolean
+  /** Calculated once per table row, not from aggregated groups. */
+  perRow?: boolean
+  unit?: 'percent' | 'days'
+  /** "share" = percent of total; the others belong to a period comparison. */
+  role?: 'share' | 'previous' | 'change' | 'change_pct'
+  /** Period this number is for, e.g. "2023", "previous month", "a year earlier". */
+  period?: string
 }
 
 export interface IntentIssue {

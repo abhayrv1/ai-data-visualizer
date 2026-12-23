@@ -1,5 +1,5 @@
 import type { OutputColumn, Row } from '../../api/types'
-import { formatValue, humanize } from '../../charts/format'
+import { columnLabel, formatValue } from '../../charts/format'
 
 /*
  * The text parts of the PDF report, as plain functions (no DOM, no jsPDF) so
@@ -35,7 +35,7 @@ export function formatGeneratedAt(date: Date): string {
 /** The data table: readable headers, formatted cells, numbers right-aligned. */
 export function tableContent(columns: OutputColumn[], rows: Row[]) {
   return {
-    head: columns.map((c) => humanize(c.name)),
+    head: columns.map((c) => pdfSafe(columnLabel(c))),
     body: rows.map((row) => columns.map((c) => pdfSafe(formatValue(row[c.name], c)))),
     numeric: columns.map((c) => c.category === 'number'),
   }

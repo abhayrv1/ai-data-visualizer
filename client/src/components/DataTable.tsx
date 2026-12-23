@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { OutputColumn, Row } from '../api/types'
-import { formatValue, humanize } from '../charts/format'
+import { columnLabel, formatValue } from '../charts/format'
 import './DataTable.css'
 
 interface DataTableProps {
@@ -46,7 +46,7 @@ export function DataTable({ columns, rows }: DataTableProps) {
                   aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
                 >
                   <button type="button" className="data-table__sort" onClick={() => toggle(c.name)}>
-                    {humanize(c.name)}
+                    {columnLabel(c)}
                     <SortIcon size={12} aria-hidden="true" className={active ? '' : 'data-table__sort-idle'} />
                   </button>
                 </th>

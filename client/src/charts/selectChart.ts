@@ -9,6 +9,7 @@ import type { OutputColumn, Row } from '../api/types'
  *   category + number(s)          → bar     (comparisons; up to 50 bars)
  *   number + number, no category  → scatter (relationship between two measures)
  *   a single value                → number  (one big figure)
+ *   change from period to period  → bar     (columns going up and down)
  *   anything else                 → table
  *
  * It uses the column metadata the server's compiler sends (category, aggregate,
@@ -41,7 +42,7 @@ export interface ChartSpec {
   reason: string
   /** Columns that label things (categories, ids, dates). */
   dimensions: OutputColumn[]
-  /** Numeric columns to plot. */
+  /** Numeric columns to plot (the table always shows every column). */
   measures: OutputColumn[]
   /** The date/time dimension, if any (x axis of a line chart). */
   time?: OutputColumn
@@ -63,16 +64,18 @@ export function isIdLike(column: OutputColumn): boolean {
 }
 
 export function selectChart(columns: OutputColumn[], rows: Row[], options: SelectOptions = {}): ChartSpec {
-  const aggregated = columns.some((c) => c.aggregate)
+  const aggregated = columns.some((c) => c.aggregate || (c.calculated && !c.perRow))
 
   // Measures: numbers that are computed (aggregates) or, in a plain list, numeric
   // values. In an aggregated query a plain number column was grouped by (e.g.
   // release_year, customer_id), so it labels groups instead.
-  const measures = columns.filter(
-    (c) => c.category === 'number' && !isIdLike(c) && (aggregated ? Boolean(c.aggregate) : true),
+  const numbers = columns.filter(
+    (c) => c.category === 'number' && !isIdLike(c) && (aggregated ? Boolean(c.aggregate || c.calculated) : true),
   )
-  const dimensions = columns.filter((c) => !measures.includes(c) && c.category !== 'other')
+  const dimensions = columns.filter((c) => !numbers.includes(c) && c.category !== 'other')
   const time = dimensions.find((c) => c.category === 'datetime')
+  // One row without labels is shown as big numbers: there, every number is useful.
+  const measures = dimensions.length === 0 && rows.length === 1 ? numbers : plottable(numbers, time)
   const labelColumns = pickLabelColumns(dimensions)
 
   const available = availableTypes({ rows, measures, dimensions, time, options })
@@ -95,13 +98,17 @@ export function selectChart(columns: OutputColumn[], rows: Row[], options: Selec
     return pick('number', measures.length === 1 ? 'A single value.' : 'A single row of values.')
   }
 
+  if (time && dimensions.length === 1 && measures[0].role === 'change_pct') {
+    return pick('bar', 'The change from one period to the next, so columns show the ups and downs.')
+  }
+
   // Trend over time: exactly one dimension, and it's a date.
   if (time && dimensions.length === 1 && n >= LIMITS.lineMinPoints) {
     return pick('line', `"${time.name}" is a date and "${measures[0].name}" is a number, so a line shows the trend.`)
   }
 
   if (dimensions.length >= 1 && !time) {
-    if (available.includes('pie') && n <= LIMITS.pieMaxSlices && isPartOfWhole(measures)) {
+    if (available.includes('pie') && n <= LIMITS.pieMaxSlices && isPartOfWhole(measures, rows)) {
       return pick('pie', `${n} groups that add up to a whole, so a pie shows each share.`)
     }
     if (n <= LIMITS.barMaxCategories) {
@@ -115,6 +122,25 @@ export function selectChart(columns: OutputColumn[], rows: Row[], options: Selec
   }
 
   return pick('table', 'This shape of result reads best as a table.')
+}
+
+/**
+ * Numbers that make sense on ONE axis. Percentages next to amounts would be
+ * invisible slivers, and a change next to its own totals only adds noise.
+ */
+function plottable(numbers: OutputColumn[], time?: OutputColumn): OutputColumn[] {
+  const previous = numbers.find((c) => c.role === 'previous')
+  if (previous) {
+    // "Month over month": the change itself is the answer. Compared with last year or
+    // another period, the two values side by side say more.
+    if (time && previous.period?.startsWith('previous ')) return numbers.filter((c) => c.role === 'change_pct')
+    return numbers.filter((c) => c.role !== 'change' && c.role !== 'change_pct')
+  }
+  const percentages = numbers.filter((c) => c.unit === 'percent')
+  if (percentages.length > 0) return percentages
+  // A per-row calculation is what was asked for; its inputs are context.
+  const perRow = numbers.filter((c) => c.perRow)
+  return perRow.length > 0 ? perRow : numbers
 }
 
 function availableTypes(args: {
@@ -143,7 +169,8 @@ function availableTypes(args: {
     n >= 2 &&
     n <= 12 &&
     !options.groupsOverlap &&
-    allNonNegative(rows, measures[0].name)
+    allNonNegative(rows, measures[0].name) &&
+    (measures[0].unit !== 'percent' || isPartOfWhole(measures, rows))
   ) {
     types.add('pie')
   }
@@ -154,8 +181,15 @@ function availableTypes(args: {
   return CHART_ORDER.filter((t) => types.has(t))
 }
 
-/** Counts and sums split a whole; averages, minimums and maximums don't. */
-function isPartOfWhole(measures: OutputColumn[]): boolean {
+/**
+ * Counts and sums split a whole; averages, minimums and maximums don't. Shares do,
+ * if all of them are there (not after "only groups above 10%" or a top 5).
+ */
+function isPartOfWhole(measures: OutputColumn[], rows: Row[]): boolean {
+  if (measures.length === 1 && measures[0].role === 'share') {
+    const total = rows.reduce((acc, r) => acc + (Number(r[measures[0].name]) || 0), 0)
+    return Math.abs(total - 100) < 0.5
+  }
   return (
     measures.length === 1 &&
     (measures[0].aggregate === 'count' || measures[0].aggregate === 'count_distinct' || measures[0].aggregate === 'sum')
