@@ -38,7 +38,7 @@ with a second dataset.
 1. Render → **New → Blueprint** → choose this repository. It reads `render.yaml`.
 2. Fill in the three secrets:
    - `DATABASE_URL`: the `ai_readonly` Neon URL from step 1
-   - `GEMINI_API_KEY`: from aistudio.google.com/apikey
+   - `GEMINI_API_KEY`: from aistudio.google.com/apikey (several keys separated by commas are tried in order)
    - `CLIENT_ORIGIN`: your Vercel URL (fill it in after step 3; only used for CORS if you call the API directly)
 3. Deploy. `https://<service>.onrender.com/api/database/health` should say "PostgreSQL connected successfully".
 

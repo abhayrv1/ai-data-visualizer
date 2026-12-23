@@ -59,8 +59,8 @@ const REQUEST_TIMEOUT_MS = 20_000;
 
 /**
  * Failures where another model may well succeed: rate limit, server error, overload,
- * timeout, or a network error (no status). NOT 400/401/403/404: a bad request or a bad
- * key fails the same way on every model, so we stop immediately.
+ * timeout, or a network error (no status). NOT 400/404: a bad request fails the same
+ * way on every model, so we stop immediately.
  */
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const isRetryable = (error: LlmRequestError) =>
@@ -70,6 +70,18 @@ const isRetryable = (error: LlmRequestError) =>
 const isSchemaRejection = (error: LlmRequestError) =>
   error.status === 400 && /schema/i.test(error.message);
 
+/**
+ * Problems with ONE key, where another key can still work: its quota is used up (429),
+ * or it is invalid, disabled or lacks permission. Google reports an invalid key as 400,
+ * so that case is recognized by its message.
+ */
+const isQuota = (error: LlmRequestError) => error.status === 429;
+const isBadKey = (error: LlmRequestError) =>
+  error.status === 401 || error.status === 403 || (error.status === 400 && /api[ _]key/i.test(error.message));
+
+/** How long a key that hit its limit is tried last. Short: per-minute limits reset quickly. */
+const QUOTA_COOLDOWN_MS = 60_000;
+
 /** Treat empty values and template placeholders ("YOUR_API_KEY") as "not set". */
 function configured(value: string | undefined): string | undefined {
   const v = value?.trim();
@@ -77,44 +89,88 @@ function configured(value: string | undefined): string | undefined {
   return v;
 }
 
-export class GeminiClient implements LlmClient {
-  private readonly ai: GoogleGenAI;
-  readonly models: string[];
+/** "key1, key2" → usable keys, without blanks, placeholders and repeats. */
+export function parseList(value: string | undefined): string[] {
+  const items = (value ?? "").split(",").map(configured).filter((v) => v !== undefined);
+  return [...new Set(items)];
+}
 
-  constructor(apiKey: string, models: string | string[]) {
+export class GeminiClient implements LlmClient {
+  /** One SDK client per API key, in the configured order. */
+  private readonly clients: GoogleGenAI[];
+  readonly models: string[];
+  /** "key index/model" → when it may be tried first again. Quotas are per key AND model. */
+  private readonly coolingDown = new Map<string, number>();
+
+  constructor(apiKeys: string | string[], models: string | string[]) {
+    const keys = Array.isArray(apiKeys) ? apiKeys : [apiKeys];
     this.models = Array.isArray(models) ? models : [models];
     if (this.models.length === 0) throw new Error("GeminiClient needs at least one model");
-    this.ai = new GoogleGenAI({ apiKey, httpOptions: { timeout: REQUEST_TIMEOUT_MS } });
+    if (keys.length === 0) throw new Error("GeminiClient needs at least one API key");
+    this.clients = keys.map((apiKey) => new GoogleGenAI({ apiKey, httpOptions: { timeout: REQUEST_TIMEOUT_MS } }));
   }
 
-  /** Try each model in order; move on only for failures another model could avoid. */
+  /**
+   * Try each model in order, and each key within a model:
+   *  - the KEY is the problem (quota, invalid) → same model, next key;
+   *  - the MODEL is the problem (overloaded, timeout) → next model; other keys would
+   *    hit the same overloaded model;
+   *  - anything else (bad request) fails the same way everywhere → stop.
+   */
   async generateJson(request: LlmRequest): Promise<LlmReply> {
     let lastError: LlmRequestError | undefined;
+    const rejected = new Set<number>(); // a bad key is bad for every model
     for (const model of this.models) {
-      try {
-        return { text: await this.callModel(model, request), model };
-      } catch (error) {
-        lastError = error as LlmRequestError;
-        // Gemini can refuse a response schema it finds too complex. Plain JSON mode
-        // still works: the prompt describes the format and Zod validates the result.
-        if (request.jsonSchema && isSchemaRejection(lastError)) {
-          console.warn(`Gemini model ${model} rejected the response schema; retrying in plain JSON mode`);
-          try {
-            return { text: await this.callModel(model, { ...request, jsonSchema: undefined }), model };
-          } catch (retryError) {
-            lastError = retryError as LlmRequestError;
+      for (const key of this.keysFor(model).filter((k) => !rejected.has(k))) {
+        try {
+          return { text: await this.callWithSchemaFallback(key, model, request), model };
+        } catch (error) {
+          lastError = error as LlmRequestError;
+          // Log the key's position only, never the key itself.
+          const which = `key ${key + 1} of ${this.clients.length}`;
+          if (isQuota(lastError)) {
+            this.coolingDown.set(`${key}/${model}`, Date.now() + QUOTA_COOLDOWN_MS);
+            console.warn(`Gemini ${which} is over its limit for ${model}, trying next`);
+          } else if (isBadKey(lastError)) {
+            rejected.add(key);
+            console.warn(`Gemini ${which} was rejected (${lastError.status}); check GEMINI_API_KEY`);
+          } else if (isRetryable(lastError)) {
+            console.warn(`Gemini model ${model} unavailable (${lastError.status ?? "network"}), trying next`);
+            break;
+          } else {
+            throw lastError;
           }
         }
-        if (!isRetryable(lastError)) throw lastError;
-        console.warn(`Gemini model ${model} unavailable (${lastError.status ?? "network"}), trying next`);
       }
     }
     throw lastError!;
   }
 
-  private async callModel(model: string, { system, messages, jsonSchema }: LlmRequest): Promise<string> {
+  /** Key indexes in configured order, with keys that just hit their limit moved to the end. */
+  private keysFor(model: string): number[] {
+    const now = Date.now();
+    const resting = (key: number) => (this.coolingDown.get(`${key}/${model}`) ?? 0) > now;
+    const keys = this.clients.map((_, i) => i);
+    return [...keys.filter((k) => !resting(k)), ...keys.filter(resting)];
+  }
+
+  /**
+   * Gemini can refuse a response schema it finds too complex. Plain JSON mode still
+   * works: the prompt describes the format and Zod validates the result.
+   */
+  private async callWithSchemaFallback(key: number, model: string, request: LlmRequest): Promise<string> {
     try {
-      const response = await this.ai.models.generateContent({
+      return await this.callModel(key, model, request);
+    } catch (error) {
+      if (!request.jsonSchema || !isSchemaRejection(error as LlmRequestError)) throw error;
+      console.warn(`Gemini model ${model} rejected the response schema; retrying in plain JSON mode`);
+      return this.callModel(key, model, { ...request, jsonSchema: undefined });
+    }
+  }
+
+  private async callModel(key: number, model: string, { system, messages, jsonSchema }: LlmRequest): Promise<string> {
+    try {
+      const response = await this.clients[key].models.generateContent({
         model,
         contents: messages.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
         config: {
@@ -149,12 +205,9 @@ let client: LlmClient | null = null;
 /** Lazily create the client, so the server still starts (schema, intent endpoints) without a key. */
 export function getLlmClient(): LlmClient {
   if (client) return client;
-  const apiKey = configured(process.env.GEMINI_API_KEY);
-  if (!apiKey) throw new LlmNotConfiguredError();
-  const fromEnv = configured(process.env.GEMINI_MODEL)
-    ?.split(",")
-    .map((m) => m.trim())
-    .filter(Boolean);
-  client = new GeminiClient(apiKey, fromEnv?.length ? fromEnv : DEFAULT_GEMINI_MODELS);
+  const apiKeys = parseList(process.env.GEMINI_API_KEY);
+  if (apiKeys.length === 0) throw new LlmNotConfiguredError();
+  const fromEnv = parseList(process.env.GEMINI_MODEL);
+  client = new GeminiClient(apiKeys, fromEnv.length ? fromEnv : DEFAULT_GEMINI_MODELS);
   return client;
 }
