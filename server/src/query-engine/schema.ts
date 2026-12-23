@@ -445,13 +445,28 @@ function checkCalculations(intent: QueryIntent, hasAggregate: boolean, issue: Is
     if (calc.op === "percent_of_total" && row) {
       issue([...path, "left"], "percent_of_total needs an aggregate: a column with \"aggregate\" or the alias of one");
     }
-    if (group && calc.aggregate) {
-      issue([...path, "aggregate"], 'the operands are already aggregated; remove "aggregate"');
+    if (calc.op === "multiply" && operands.every(([, o]) => isSum(o!, intent))) {
+      // Looks plausible, but is far too high: (2 + 3) × (10 + 20) is not 2 × 10 + 3 × 20.
+      issue(
+        path,
+        "multiplies two totals, which is not the total of the products. Multiply the columns per row and sum the result: " +
+          'left {"column": ...}, right {"column": ...} without aggregates, and "aggregate": "sum" on the calculation'
+      );
     }
+    // "aggregate" on operands that are already aggregated is harmless (one value per
+    // group stays that value), so the compiler ignores it instead of failing here.
     if (row && !calc.aggregate && !calc.hidden && hasAggregate) {
       issue(path, `"${calc.alias}" is calculated per row in an aggregated query; add "aggregate" (e.g. sum) or "hidden": true`);
     }
   });
+}
+
+/** Is this operand a sum over the group, directly or through a field? */
+function isSum(o: Operand, intent: QueryIntent): boolean {
+  if (o.aggregate) return o.aggregate === "sum";
+  if (o.field === undefined) return false;
+  const calc = intent.calculations.find((c) => c.alias === o.field);
+  return calc ? calc.aggregate === "sum" : intent.select.some((s) => s.aggregate === "sum" && outputName(s) === o.field);
 }
 
 function checkPeriodComparison(intent: QueryIntent, issue: Issue) {

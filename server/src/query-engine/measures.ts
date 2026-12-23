@@ -49,6 +49,11 @@ export function operandLevel(operand: Operand, known: Map<string, Level>): Level
   return operand.aggregate ? "group" : "row";
 }
 
+/** Does the calculation combine per-row values itself (sum(quantity × unit_price))? */
+export function combinesRows(calc: Calculation, known: Map<string, Level>): boolean {
+  return Boolean(calc.aggregate) && [calc.left, calc.right].some((o) => o && operandLevel(o, known) === "row");
+}
+
 /** Level of the finished calculation. Assumes its operands are consistent (Zod checks that). */
 function calculationLevel(calc: Calculation, known: Map<string, Level>): Level {
   if (calc.op === "percent_of_total") return "window";

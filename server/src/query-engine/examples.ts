@@ -197,7 +197,8 @@ export const VALID_EXAMPLES: IntentExample[] = [
   {
     question: "Which customers rented ACADEMY DINOSAUR, and how many times?",
     expectedChart: "table",
-    // rental → customer, and rental → inventory → film (the list can branch)
+    // rental → customer, and rental → inventory → film (the list can branch).
+    // Grouped by customer_id too: two customers can have the same name.
     intent: {
       table: "rental",
       joins: ["customer", "inventory", "film"],
@@ -208,6 +209,7 @@ export const VALID_EXAMPLES: IntentExample[] = [
       ],
       filters: [{ table: "film", column: "title", op: "eq", value: "ACADEMY DINOSAUR" }],
       groupBy: [
+        { column: "customer_id" },
         { table: "customer", column: "first_name" },
         { table: "customer", column: "last_name" }
       ],

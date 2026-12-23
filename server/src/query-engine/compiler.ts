@@ -1,7 +1,7 @@
 import type { ColumnCategory, DatabaseSchema } from "../database/schema-types";
 import { IntentValidationError } from "./errors";
 import { checkJoinPath, checkRelatedPath, type JoinStep } from "./join-path";
-import { comparesPeriods, comparisonNames, fieldLevels, measureNames } from "./measures";
+import { combinesRows, comparesPeriods, comparisonNames, fieldLevels, measureNames } from "./measures";
 import { growthLabel, periodLabel, PREVIOUS_INTERVAL } from "./periods";
 import { quoteIdent, quoteQualified } from "./quote";
 import { MAX_LIMIT, outputName, type Calculation, type Filter, type Operand, type QueryIntent, type SelectItem } from "./schema";
@@ -152,6 +152,7 @@ export function compileIntent(intent: QueryIntent, schema: DatabaseSchema, now: 
   };
 
   // ---- calculations ----
+  const levels = fieldLevels(intent);
   const operandExpression = (o: Operand, period?: string): string => {
     if (o.value !== undefined) return `${param(o.value)}::numeric`;
     if (o.field !== undefined) {
@@ -187,7 +188,7 @@ export function compileIntent(intent: QueryIntent, schema: DatabaseSchema, now: 
       default:
         sql = `(${left}::numeric ${ARITHMETIC_SQL[calc.op]} ${right})`;
     }
-    return calc.aggregate ? aggregate(calc.aggregate, sql.slice(1, -1), period) : sql;
+    return combinesRows(calc, levels) ? aggregate(calc.aggregate!, sql.slice(1, -1), period) : sql;
   };
 
   // ---- FROM + JOIN ----
@@ -471,8 +472,9 @@ function describeCalculation(calc: Calculation, intent: QueryIntent): OutputColu
     sourceColumn: calc.alias,
     calculated: true
   };
-  if (fieldLevels(intent).get(calc.alias) === "row") out.perRow = true;
-  if (calc.aggregate) out.aggregate = calc.aggregate;
+  const levels = fieldLevels(intent);
+  if (levels.get(calc.alias) === "row") out.perRow = true;
+  if (combinesRows(calc, levels)) out.aggregate = calc.aggregate;
   if (calc.op === "percent" || calc.op === "percent_of_total") out.unit = "percent";
   if (calc.op === "days_between") out.unit = "days";
   if (calc.op === "percent_of_total") out.role = "share";

@@ -125,6 +125,28 @@ describe("calculations", () => {
     ).toContain('duplicate output name "x"');
   });
 
+  it("refuses to multiply two totals (looks right, is far too high)", () => {
+    const sum = (column: string) => ({ column, aggregate: "sum" });
+    const direct = { table: "film", calculations: [{ alias: "x", op: "multiply", left: sum("length"), right: sum("rental_rate") }] };
+    expect(shapeError(direct)).toContain("not the total of the products");
+    const viaField = {
+      table: "film",
+      select: [{ ...sum("length"), alias: "minutes" }],
+      calculations: [{ alias: "x", op: "multiply", left: { field: "minutes" }, right: sum("rental_rate") }]
+    };
+    expect(shapeError(viaField)).toContain("not the total of the products");
+    // Scaling one total is fine
+    expect(shapeError({ table: "film", calculations: [{ alias: "x", op: "multiply", left: sum("length"), right: { value: 2 } }] })).toBe("");
+  });
+
+  it("ignores an extra aggregate on operands that are already aggregated", () => {
+    const calc = { alias: "x", op: "divide", left: { column: "length", aggregate: "sum" }, right: { column: "*", aggregate: "count" } } as const;
+    const plain = compile({ table: "film", calculations: [calc] });
+    const extra = compile({ table: "film", calculations: [{ ...calc, aggregate: "avg" }] });
+    expect(extra.text).toBe(plain.text);
+    expect(extra.columns).toEqual(plain.columns);
+  });
+
   it("requires the tables of operands to be joined", () => {
     const input = { table: "payment", calculations: [{ alias: "x", op: "divide", left: { column: "amount", aggregate: "sum" }, right: { table: "rental", column: "rental_id", aggregate: "count" } }] };
     expect(shapeError(input)).toContain('table "rental" is used but not joined');
