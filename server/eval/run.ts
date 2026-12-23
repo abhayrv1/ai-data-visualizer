@@ -18,6 +18,7 @@ import { compareResults, type CompareResult } from "./compare";
  *   --reference        only run the reference SQL (check the benchmark itself, no AI calls)
  *   --only=s01,j03     run some cases
  *   --category=join    run one category
+ *   --parallel=2       questions in flight at once
  *   --delay=2500       pause between questions in ms (free Gemini tiers have per-minute limits)
  *
  * Every question goes through the real pipeline (prompt → Gemini → Zod → validator
@@ -48,6 +49,7 @@ const args = Object.fromEntries(
   })
 );
 const DELAY_MS = Number(args.delay ?? 2500);
+const PARALLEL = Number(args.parallel ?? 2);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
@@ -62,16 +64,27 @@ async function main() {
     return;
   }
 
-  const results: CaseResult[] = [];
-  for (const [i, c] of cases.entries()) {
-    if (i > 0) await sleep(DELAY_MS);
-    const result = await runCase(c, dbs[c.db]!);
-    results.push(result);
-    const mark = result.pass ? "PASS" : "FAIL";
-    console.log(`${mark} ${c.id.padEnd(4)} ${c.question}${result.pass ? "" : `\n      → ${result.outcome}: ${result.reason ?? ""}`}`);
-  }
+  // Workers take the next case from a shared queue; results keep the order of cases.ts.
+  const results: CaseResult[] = new Array(cases.length);
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < cases.length; i = next++) {
+      const c = cases[i];
+      const result = await runCase(c, dbs[c.db]!);
+      results[i] = result;
+      const mark = result.pass ? "PASS" : "FAIL";
+      console.log(`${mark} ${c.id.padEnd(4)} ${c.question}${result.pass ? "" : `\n      → ${result.outcome}: ${result.reason ?? ""}`}`);
+      await sleep(DELAY_MS);
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
 
-  writeReports(results);
+  if (cases.length === CASES.length) {
+    writeReports(results);
+  } else {
+    // A partial run is for checking a fix; it must not replace the published score.
+    console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed (partial run, eval/RESULTS.md unchanged)`);
+  }
 }
 
 async function openDatabases(cases: EvalCase[]): Promise<Partial<Record<EvalCase["db"], DbConnection>>> {

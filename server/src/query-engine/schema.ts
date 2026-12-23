@@ -508,7 +508,7 @@ function checkPeriodComparison(intent: QueryIntent, issue: Issue) {
   });
   intent.groupBy.forEach((g, i) => {
     if (sameColumn(g)) {
-      issue(["groupBy", i], 'don\'t group by the compared date: for a trend per month use "growth" ("year_ago" = same month last year) instead of comparePeriods, and filter the date to the later period');
+      issue(["groupBy", i], 'comparePeriods already returns both periods side by side: remove this groupBy. (Only for a trend over many months use "growth" instead of comparePeriods, with the date filtered to the later period.)');
     }
   });
 }

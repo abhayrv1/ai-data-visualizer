@@ -239,11 +239,17 @@ export const VALID_EXAMPLES: IntentExample[] = [
     expectedChart: "bar",
     intent: {
       table: "payment",
+      joins: ["customer"],
       select: [
-        { column: "customer_id" },
+        { table: "customer", column: "first_name" },
+        { table: "customer", column: "last_name" },
         { column: "amount", aggregate: "sum", alias: "total_spent" }
       ],
-      groupBy: [{ column: "customer_id" }],
+      groupBy: [
+        { column: "customer_id" },
+        { table: "customer", column: "first_name" },
+        { table: "customer", column: "last_name" }
+      ],
       having: [{ field: "total_spent", op: "gt", value: 300 }],
       orderBy: [{ field: "total_spent", direction: "desc" }]
     }
