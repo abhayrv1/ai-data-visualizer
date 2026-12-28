@@ -166,7 +166,12 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
 
 **Goal stated by the user (2026-12-28):** people should be able to learn everything about their database with this app. Known gap: questions about the database itself ("which tables do I have?") are refused.
 
-**Current phase:** AI data analyst: agent, routing and answers in words done. Next ideas: deploy (docs/DEPLOY.md, postponed by the user), follow-up questions, CSV upload, an evaluation set for the agent. Python/forecasting deliberately skipped to keep the project simple.
+- [x] **Deployed (2026-12-28)**: https://ai-data-visualizer.vercel.app (Vercel, root `client`, `/api/*` rewrite) → https://ai-data-visualizer-api.onrender.com (Render free, Virginia) → Neon project "ai data visualizer" (PG 18, us-east-1, branch production). Pushing to `main` redeploys both.
+  - `npm run db:deploy` (`server/db/setup/deploy-demo.ts`): copies the local sample DB to Neon, creates `ai_readonly`, hides `staff.password`, writes `NEON_DATABASE_URL` to `.env`; `--login` renews only the login. The user's ISP DNS doesn't resolve Neon endpoints → the script falls back to a public DNS. Use Neon's direct host, not `-pooler` (startup options).
+  - Fixed: introspection dropped a table when one column was unreadable (now `has_any_column_privilege`).
+  - To check: behind Vercel + Render, `TRUST_PROXY=1` probably makes `req.ip` Vercel's address, so all visitors share the per-IP limits.
+
+**Current phase:** live. Next ideas: database overview (the user's goal: people learn everything about their database), follow-up questions, CSV upload, an evaluation set for the agent. Python/forecasting deliberately skipped to keep the project simple.
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.

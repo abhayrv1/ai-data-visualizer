@@ -2,6 +2,8 @@
 
 Ask a PostgreSQL database a question in plain English and get a chart back, a Datawrapper-style chart you can download as a PDF.
 
+**[Try it live](https://ai-data-visualizer.vercel.app)** with a sample film-rental database, or connect your own PostgreSQL. (Free hosting: after a quiet period the first request can take up to a minute.)
+
 ![Demo: a question becomes a line chart, then a donut chart with its SQL, then a clarifying question](docs/images/demo.gif)
 
 **94.5% execution accuracy (103 of 109 held-out questions) on the benchmark in [`server/eval`](server/eval/RESULTS.md).**
