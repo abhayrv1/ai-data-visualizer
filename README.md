@@ -4,7 +4,7 @@ Ask a PostgreSQL database a question in plain English and get a chart back, a Da
 
 ![Demo: a question becomes a line chart, then a donut chart with its SQL, then a clarifying question](docs/images/demo.gif)
 
-**94.5% execution accuracy (103 of 109 held-out questions) on the benchmark in [`server/eval`](server/eval/RESULTS.md).**
+**95.4% execution accuracy (104 of 109 held-out questions) on the benchmark in [`server/eval`](server/eval/RESULTS.md).**
 
 The AI never writes SQL. Gemini turns the question into a small JSON "query intent". The server then validates it against the real schema, and a hand-written compiler turns it into parameterized SQL that runs in a read-only transaction. An answer is either correct or refused, never an injected query.
 
@@ -34,6 +34,31 @@ flowchart LR
 6. **Execution** wraps every query in `BEGIN READ ONLY` with `SET LOCAL statement_timeout`, so even a superuser login cannot write. That holds for user-connected databases too.
 7. **The client picks a chart** from the result's column metadata: date + number → line, a few shares → donut, category + number → bar, two numbers → scatter, one row → big number. The user can switch types, see the data and SQL, and export a PDF.
 
+## The analyst agent (LangGraph)
+
+"Why did revenue drop in September 2024?" needs more than one query. **Analyze** starts an agent, built as a [LangGraph](https://github.com/langchain-ai/langgraphjs) graph:
+
+![An analysis: the answer, findings linked to their steps, and the chart behind each step](docs/images/analysis.png)
+
+```mermaid
+flowchart LR
+    S(["Question"]) --> PL["plan<br/>(AI)"]
+    PL --> QU["query<br/>(tool: the pipeline above)"]
+    QU -- "more planned" --> QU
+    QU --> RE["review<br/>(AI: enough?)"]
+    RE -- "ask more, 5 queries at most" --> QU
+    RE --> EX["explain<br/>(AI)"]
+    EX --> CH{"check numbers<br/>(plain code)"}
+    CH -- "invented number: fix once" --> EX
+    CH --> D(["Findings + charts + PDF"])
+```
+
+- **One tool: the safe pipeline above.** The agent asks questions in plain English. It never sees or writes SQL, so it has exactly the same limits as a user.
+- **It reacts to what it finds.** After the planned queries it can ask up to two more at a time, and a query that fails is information too, not a crash.
+- **Code does the arithmetic.** Totals, extremes and changes are calculated in code. The AI only describes them.
+- **Every number is checked.** Plain code looks up each number of the explanation in the query results. An invented one goes back for one correction, and after that the sentence is dropped. This catches wrong numbers, not wrong reasoning, so the agent is told to report findings and not give advice.
+- **Live progress** is streamed as JSON lines, and Stop ends the run on the server too.
+
 ## Accuracy benchmark
 
 `npm run eval` (in `server/`) sends **109 held-out questions** through the full pipeline and compares the **result rows** with hand-checked reference SQL. This is execution accuracy, the metric of text-to-SQL benchmarks like Spider. Column names, column order and extra columns don't matter; numbers do.
@@ -42,16 +67,16 @@ flowchart LR
 |---|---|---|
 | Simple (one table) | 15 | 15 |
 | Dates (buckets, ranges) | 10 | 10 |
-| Joins (up to 5 tables) | 15 | 15 |
+| Joins (up to 5 tables) | 15 | 14 |
 | Filters (IN, BETWEEN, text search, nulls) | 10 | 9 |
-| Ranking (top-N, HAVING) | 10 | 7 |
+| Ranking (top-N, HAVING) | 10 | 10 |
 | Second database (bookstore) | 12 | 12 |
-| Calculated values (ratios, shares, days between) | 8 | 8 |
+| Calculated values (ratios, shares, days between) | 8 | 7 |
 | "Never" / "in both" questions | 8 | 8 |
-| Period comparisons and growth | 7 | 6 |
-| Must refuse | 9 | 8 |
+| Period comparisons and growth | 7 | 5 |
+| Must refuse | 9 | 9 |
 | Must ask a clarifying question | 5 | 5 |
-| **Total** | **109** | **103 (94.5%)** |
+| **Total** | **109** | **104 (95.4%)** |
 
 How the score got here:
 - **Run 1: 81/86 (94.2%).** Of its five failures, one was my grader being too strict: it rejected a correct answer that used the `customer_list` view's full-name column. Another came from a missing prompt rule: asked for a ratio, the AI returned the parts instead of saying arithmetic isn't supported.
@@ -59,8 +84,9 @@ How the score got here:
 - **Run 3: 83/86 (96.5%)** after replacing the automatic join planner (a breadth-first search over foreign keys) with an AI-written join path that the server checks step by step. This keeps the code simpler. Joins stayed at 15/15. The one new failure returned customer ids without joining `customer` for their names.
 - **Run 4: 100/109 (91.7%)**, a new and harder test: calculations, "never" questions and period comparisons were added, with 25 new questions. The worst failure was a revenue computed as `sum(quantity) × sum(price)`: plausible and wrong. The validator now rejects that.
 - **Run 5: 103/109 (94.5%)** after fixing the causes found in run 4. Three of its six failures came from my side (a prompt example that listed customers by id only, and a misleading error message). They pass since the fix, but only in a partial recheck, so the published score stays at the last full run.
+- **Run 6: 104/109 (95.4%)** with the analyst agent in place. New checks refuse maths on ids (the AI had counted rentals by adding up their ids).
 
-The remaining failures are real: "How many films are rated G or PG?" gets a count per rating instead of one total, "countries with more than 50 customers" once counted only customers who had paid, and the bookstore answered "films rated PG" with books instead of refusing. All runs are kept in [`server/eval/history`](server/eval/history).
+The benchmark covers single questions; the agent has no scored test set yet. The failures in the latest run are real: a count per rating instead of one total, film categories instead of countries, a list cut to 50 rows, a comparison returned as two rows, and one invalid answer. All runs are kept in [`server/eval/history`](server/eval/history).
 
 The questions cover two databases (Pagila, a film-rental store, and a generated bookstore), joins up to 5 tables, date buckets and ranges, `IN` / `BETWEEN` / text search, `HAVING` and top-N. They also include questions the app must **refuse** (OR across columns, comparisons with an average, forecasts, off-topic, prompt injection, film questions asked of the bookstore) and ambiguous questions it must **ask about**. None of them appears in the prompt's examples. Full results are in [eval/RESULTS.md](server/eval/RESULTS.md).
 
@@ -81,6 +107,7 @@ The questions cover two databases (Pagila, a film-rental store, and a generated 
 - Plain-English questions over the sample database or **your own PostgreSQL** (connection form or connection string, SSL modes, schema choice, a test before connecting, warnings if the login can write)
 - Automatic joins, date buckets (day to year), filters, `HAVING`, top-N, fan-out warnings
 - **Calculated values** (quantity × price, ratios, percent of total, days between dates), **"never" questions**, and **period comparisons** (2025 vs 2024, month over month, same quarter last year) with change and change in %
+- **Analyst agent** for "why" questions: plans its own queries, reacts to the results, and explains the findings with a chart behind every number
 - **Clarifying questions** for ambiguous asks ("most valuable customers": by money or by rentals?), shown as one-click options
 - Auto-selected charts (line, bar, donut, scatter, big number, table) with manual override, data table and SQL view
 - **PDF export** with a vector chart, full data table and SQL, built in the browser
@@ -98,8 +125,8 @@ The questions cover two databases (Pagila, a film-rental store, and a generated 
 ## Tech stack
 
 - **Client:** React 19, Vite, TypeScript, Recharts, jsPDF + svg2pdf.js, axios
-- **Server:** Node, Express 5, TypeScript, `pg`, Zod 4, `@google/genai` (Gemini with a model fallback chain)
-- **Tests:** Vitest. The server suite runs 352 tests, including integration tests on a live Postgres; the client suite runs 58.
+- **Server:** Node, Express 5, TypeScript, `pg`, Zod 4, LangGraph.js, `@google/genai` (Gemini with a model fallback chain)
+- **Tests:** Vitest. The server suite runs 370 tests, including integration tests on a live Postgres; the client suite runs 61.
 
 ## Run it locally
 
@@ -134,6 +161,7 @@ server/src/
   query-engine/   intent schema (Zod), validator, join path check, SQL compiler, quoting
   ai/             prompt, schema-to-text, Gemini client with fallback, retry loop, table selection
   connections/    connection input parsing, SSRF guard, friendly connection errors
+  agent/          the analyst agent: graph, prompts, facts for the AI, number check
   services/ controllers/ routes/ middleware/
 server/eval/      benchmark questions, result comparison, runner, RESULTS.md
 client/src/

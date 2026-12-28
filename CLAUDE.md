@@ -139,7 +139,18 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - Tests: server 352, client 58.
   - **Not supported yet:** OR across columns, comparing with an average, top N per group, running totals, forecasts (would need Python or more SQL).
 
-**Current phase:** Towards an AI data analyst. Next ideas: written insights under each chart, CSV/Excel upload + data profiling, follow-up questions, then Python analysis (forecast, outliers). Deployment is prepared but postponed by the user (docs/DEPLOY.md).
+- [x] **Analyst agent with LangGraph.js** (built by Claude at the user's request; user chose LangGraph; no Python, no LangChain model wrappers):
+  - `server/src/agent/graph.ts`: `StateGraph` **plan → query (loops over the queue) → review → explain → check**; review can add ≤ 2 questions, `MAX_QUERIES` 5, 2 drafts. State in `state.ts` (`Annotation.Root`; `steps` has an appending reducer, the rest replace). **The only tool is `answerQuestion()`** (plain English in, checked read-only results out), so the agent never touches SQL or intents.
+  - Failed query (unanswerable, ambiguous, invalid, timeout) = a step with a reason the agent can react to; AI service or database down = stop. No successful step → no explanation (422).
+  - `facts.ts`: what the AI sees = first 24 rows + a summary computed by code (highest/lowest/total/first → last). No totals for averages, changes or overlapping groups.
+  - `checkNumbers.ts`: every number in the text must appear in the results (any rounding, K/million, signs ignored; integers ≤ 10 without % are free). Wrong → one rewrite with the exact problem → then the sentence is dropped. **Checks numbers, not logic**: the agent once advised "buy Comedy because it sells least", so prompts forbid advice.
+  - `POST /api/analyze` streams NDJSON (`plan`, `step`, `explaining`, `report`, `error`) from LangGraph's `updates` stream; not SSE because EventSource can't POST or send `X-Connection-Id`. Client closes → `AbortSignal` stops the graph. Rate limit 10 per 5 min (one analysis = 5–10 AI calls).
+  - Client: Analyze button, `useAnalysis` (pure `applyEvent`), `AnalysisView` (findings link to their step's `ResultCard`), history `mode: 'analysis'`, `exportAnalysisPdf` (`buildReport.ts` now renders 1..n sections).
+  - Prompt lesson: a plan for "why" must compare both periods in every question; one worked example fixed it at once.
+  - Engine additions found while testing: ISO dates as a calculation `value` ("days since last order"); a value compared with itself is rejected; **sum/avg/maths on ids is rejected** (`isKey`; the AI had counted rentals with `sum(rental_id)`). `npm run eval -- --sql` prints the SQL of failures.
+  - Tests: server 370, client 61. Benchmark run 6 = **104/109 (95.4%)** (single questions only; the agent itself has no scored test set yet).
+
+**Current phase:** AI data analyst: agent done. Next ideas: deploy (docs/DEPLOY.md, postponed by the user), follow-up questions, CSV upload, an evaluation set for the agent. Python/forecasting deliberately skipped to keep the project simple.
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.
