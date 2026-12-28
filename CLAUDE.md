@@ -150,7 +150,14 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - Engine additions found while testing: ISO dates as a calculation `value` ("days since last order"); a value compared with itself is rejected; **sum/avg/maths on ids is rejected** (`isKey`; the AI had counted rentals with `sum(rental_id)`). `npm run eval -- --sql` prints the SQL of failures.
   - Tests: server 370, client 61. Benchmark run 6 = **104/109 (95.4%)** (single questions only; the agent itself has no scored test set yet).
 
-**Current phase:** AI data analyst: agent done. Next ideas: deploy (docs/DEPLOY.md, postponed by the user), follow-up questions, CSV upload, an evaluation set for the agent. Python/forecasting deliberately skipped to keep the project simple.
+- [x] **Automatic routing: one query or the agent** (user's idea; built by Claude at the user's request):
+  - `LlmResponse` has a 4th option `analyze: "<reason>"`, decided in the SAME call as the intent → no extra AI call for simple questions. `questionToIntent(…, { allowAnalysis })` throws `AnalysisNeededError` → 422 `needs_analysis`; the client (`App.submit`) then calls `/api/analyze` and shows the reason while planning.
+  - **`allowAnalysis` is off by default and never set for the agent's own questions**: rule 19 isn't in their prompt and an `analyze` answer is rejected, so the agent can't call itself forever (tested).
+  - Rule: prefer ONE query; analysis for causes, broad overviews, several separate questions. In doubt one query (cheap; "Analyze deeper" on the result card is the way back). The Analyze button next to the question box was removed.
+  - `npm run eval:routing` (`eval/routing.ts` → `ROUTING.md`): 30 held-out questions (18 single incl. near misses, 12 analysis), decision only: 30/30. `eval/run.ts` now runs with routing on, like the app. Run 7 = **103/109 (94.5%)**, 0 of 109 sent to the agent by mistake. Tests: server 372, client 61.
+  - Gemini free tier = 15 requests per minute per project per model; an analysis is 5–10 calls, so don't run a benchmark and the app at the same time.
+
+**Current phase:** AI data analyst: agent and routing done. Next ideas: deploy (docs/DEPLOY.md, postponed by the user), follow-up questions, CSV upload, an evaluation set for the agent. Python/forecasting deliberately skipped to keep the project simple.
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.
