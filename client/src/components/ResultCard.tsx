@@ -1,4 +1,4 @@
-import { Code, FileDown, LoaderCircle, Table2 } from 'lucide-react'
+import { Code, FileDown, LoaderCircle, Sparkles, Table2 } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import type { QueryResult } from '../api/types'
 import { selectChart, type ChartType } from '../charts/selectChart'
@@ -17,6 +17,8 @@ interface ResultCardProps {
   result: QueryResult
   /** Which database answered, printed in the PDF footer. */
   databaseLabel: string
+  /** Offer the agent for a closer look. Not given for the agent's own steps. */
+  onAnalyze?: () => void
 }
 
 type ExportState = 'idle' | 'working' | 'failed'
@@ -31,7 +33,7 @@ type Panel = 'data' | 'sql' | null
  * Render with a `key` per result: a new result starts again from the automatic
  * chart type with panels closed.
  */
-export function ResultCard({ question, result, databaseLabel }: ResultCardProps) {
+export function ResultCard({ question, result, databaseLabel, onAnalyze }: ResultCardProps) {
   const spec = useMemo(
     () => selectChart(result.columns, result.rows, { groupsOverlap: result.warnings.length > 0 }),
     [result],
@@ -102,6 +104,11 @@ export function ResultCard({ question, result, databaseLabel }: ResultCardProps)
           Source: {sourceTables(result).join(', ')} · {result.llm.model}
         </span>
         <span className="result-card__actions">
+          {onAnalyze && (
+            <button type="button" onClick={onAnalyze} title="Investigate this question with several queries">
+              <Sparkles size={14} aria-hidden="true" /> Analyze deeper
+            </button>
+          )}
           {type !== 'table' && (
             <button
               type="button"

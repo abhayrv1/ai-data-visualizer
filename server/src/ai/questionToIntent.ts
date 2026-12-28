@@ -40,6 +40,23 @@ export class ClarificationNeededError extends Error {
   }
 }
 
+/** One query can't answer this; it needs the analyst agent. */
+export class AnalysisNeededError extends Error {
+  constructor(public readonly reason: string) {
+    super(reason);
+    this.name = "AnalysisNeededError";
+  }
+}
+
+export interface QuestionOptions {
+  /**
+   * May the model hand the question to the agent? Off by default, and always off for
+   * the agent's own questions: otherwise it could call itself forever.
+   */
+  allowAnalysis?: boolean;
+  now?: Date;
+}
+
 export interface AttemptLog {
   attempt: number;
   /** Model that produced this answer (can differ between attempts after a fallback). */
@@ -62,7 +79,7 @@ export async function questionToIntent(
   question: string,
   schema: DatabaseSchema,
   llm: LlmClient,
-  now: Date = new Date()
+  { allowAnalysis = false, now = new Date() }: QuestionOptions = {}
 ): Promise<QuestionToIntentResult> {
   // Big schemas: only the tables related to the question go into the prompt.
   const tables = selectRelevantTables(schema, question);
@@ -71,7 +88,7 @@ export async function questionToIntent(
     tables.length < total
       ? `(Showing the ${tables.length} of ${total} tables most related to this question. If it needs a table not shown here, answer "unanswerable".)\n\n`
       : "";
-  const system = buildSystemPrompt(note + schemaToText(schema, { tables }), now);
+  const system = buildSystemPrompt(note + schemaToText(schema, { tables }), now, { allowAnalysis });
   const jsonSchema = llmResponseJsonSchema();
   const messages: LlmMessage[] = [{ role: "user", text: buildUserMessage(question) }];
   const attempts: AttemptLog[] = [];
@@ -83,7 +100,7 @@ export async function questionToIntent(
     const { text: raw, model } = await llm.generateJson({ system, messages, jsonSchema });
     let result: CheckResult;
     try {
-      result = checkResponse(raw, schema); // throws UnanswerableQuestionError / ClarificationNeededError
+      result = checkResponse(raw, schema, allowAnalysis); // throws UnanswerableQuestionError / ClarificationNeededError
     } catch (error) {
       if (fallback) break; // the first answer was usable; don't lose it to a change of mind
       throw error;
@@ -127,7 +144,7 @@ export function missingYearIssue(question: string, intent: QueryIntent): IntentI
   };
 }
 
-function checkResponse(raw: string, schema: DatabaseSchema): CheckResult {
+function checkResponse(raw: string, schema: DatabaseSchema, allowAnalysis: boolean): CheckResult {
   let json: unknown;
   try {
     json = JSON.parse(stripCodeFence(raw));
@@ -146,6 +163,11 @@ function checkResponse(raw: string, schema: DatabaseSchema): CheckResult {
 
   if (parsed.data.unanswerable) throw new UnanswerableQuestionError(parsed.data.unanswerable);
   if (parsed.data.clarify) throw new ClarificationNeededError(parsed.data.clarify);
+
+  if (parsed.data.analyze) {
+    if (allowAnalysis) throw new AnalysisNeededError(parsed.data.analyze);
+    return { ok: false, stage: "shape", issues: [{ path: ["analyze"], message: 'Not available here. Answer with an "intent" for one query, or "unanswerable".' }] };
+  }
 
   const intent = parsed.data.intent!;
   const issues = validateIntent(intent, schema);

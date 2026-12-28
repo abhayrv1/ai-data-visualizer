@@ -3,7 +3,7 @@ import type { DatabaseSchema } from "../database/schema-types";
 import fixture from "../query-engine/__fixtures__/pagila-schema.json";
 import { IntentValidationError } from "../query-engine/errors";
 import type { LlmClient, LlmReply, LlmRequest } from "./llmClient";
-import { ClarificationNeededError, MAX_ATTEMPTS, questionToIntent, UnanswerableQuestionError } from "./questionToIntent";
+import { AnalysisNeededError, ClarificationNeededError, MAX_ATTEMPTS, questionToIntent, UnanswerableQuestionError } from "./questionToIntent";
 
 const schema = fixture as DatabaseSchema;
 
@@ -114,7 +114,7 @@ describe("questionToIntent", () => {
     const both = JSON.stringify({ ...JSON.parse(GOOD), unanswerable: "hmm" });
     const llm = new FakeLlm([both, GOOD]);
     const result = await questionToIntent("Films per rating", schema, llm);
-    expect(result.attempts[0].issues?.[0].message).toContain('exactly one of "intent", "unanswerable" or "clarify"');
+    expect(result.attempts[0].issues?.[0].message).toContain('exactly one of "intent", "unanswerable", "clarify" or "analyze"');
   });
 
   it("returns the options when the question is ambiguous, without retrying", async () => {
@@ -134,6 +134,27 @@ describe("questionToIntent", () => {
     const llm = new FakeLlm([one, GOOD]);
     const result = await questionToIntent("Best customers?", schema, llm);
     expect(result.attempts.map((a) => a.ok)).toEqual([false, true]);
+  });
+
+  describe("choosing between one query and the agent", () => {
+    const analyze = JSON.stringify({ analyze: "Finding a cause needs several comparisons." });
+
+    it("hands over with the reason, in one AI call", async () => {
+      const llm = new FakeLlm([analyze]);
+      const error = await questionToIntent("Why did revenue drop?", schema, llm, { allowAnalysis: true }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AnalysisNeededError);
+      expect((error as AnalysisNeededError).reason).toContain("Finding a cause");
+      expect(llm.requests).toHaveLength(1);
+      expect(llm.requests[0].system).toContain("One query or several?");
+    });
+
+    it("never offers it to the agent's own questions, and refuses it there (no endless loop)", async () => {
+      const llm = new FakeLlm([analyze, GOOD]);
+      const result = await questionToIntent("Films per rating", schema, llm);
+      expect(result.intent.table).toBe("film");
+      expect(llm.requests[0].system).not.toContain("analyze");
+      expect(llm.requests[1].messages.at(-1)?.text).toContain("Not available here");
+    });
   });
 
   describe("a year in the question that the intent ignores", () => {

@@ -1,7 +1,7 @@
 import type { DbConnection } from "../database/registry";
 import type { DatabaseSchema } from "../database/schema-types";
 import { getLlmClient, type LlmClient } from "../ai/llmClient";
-import { questionToIntent, type AttemptLog } from "../ai/questionToIntent";
+import { questionToIntent, type AttemptLog, type QuestionOptions } from "../ai/questionToIntent";
 import { compileIntent, type OutputColumn } from "../query-engine/compiler";
 import { IntentValidationError } from "../query-engine/errors";
 import { QueryIntent } from "../query-engine/schema";
@@ -65,16 +65,17 @@ export async function runIntent(rawIntent: unknown, connection: DbConnection): P
 /**
  * English question → LLM → validated intent (with one retry) → SQL → rows.
  *
- * Throws UnanswerableQuestionError, IntentValidationError (still invalid after the
+ * Throws AnalysisNeededError (only with allowAnalysis), UnanswerableQuestionError, IntentValidationError (still invalid after the
  * retry), LlmNotConfiguredError / LlmRequestError, or database errors.
  */
 export async function answerQuestion(
   question: string,
   connection: DbConnection,
-  llm: LlmClient = getLlmClient()
+  llm: LlmClient = getLlmClient(),
+  options: QuestionOptions = {}
 ): Promise<QuestionResult> {
   const schema = await connection.getSchema();
-  const { intent, attempts, model } = await questionToIntent(question, schema, llm);
+  const { intent, attempts, model } = await questionToIntent(question, schema, llm, options);
   const result = await executeIntent(intent, schema, connection);
   return { question, llm: { model, attempts }, ...result };
 }

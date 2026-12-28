@@ -6,6 +6,8 @@ import type { AnalysisEvent, AnalysisReport, AnalysisStep } from '../api/types'
 export interface Analysis {
   id: string
   question: string
+  /** Why the AI chose several queries; missing if the user asked for it ("Analyze deeper"). */
+  reason?: string
   /** "planning" → "querying" → "explaining" → done (report, error or stopped). */
   phase: 'planning' | 'querying' | 'explaining' | 'done'
   /** Finished queries, in order. */
@@ -44,12 +46,12 @@ export function useAnalysis(connectionId: string) {
   useEffect(() => () => inFlight.current?.abort(), [connectionId])
 
   const start = useCallback(
-    async (question: string): Promise<Analysis> => {
+    async (question: string, reason?: string): Promise<Analysis> => {
       inFlight.current?.abort()
       const controller = new AbortController()
       inFlight.current = controller
 
-      let current: Analysis = { id: crypto.randomUUID(), question, phase: 'planning', steps: [], pending: [] }
+      let current: Analysis = { id: crypto.randomUUID(), question, reason, phase: 'planning', steps: [], pending: [] }
       const update = (next: Analysis) => {
         current = next
         // A newer run (or another database) may own the screen by now.

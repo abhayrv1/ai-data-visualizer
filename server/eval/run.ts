@@ -2,8 +2,8 @@ import "dotenv/config";
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LlmRequestError } from "../src/ai/llmClient";
-import { ClarificationNeededError, UnanswerableQuestionError } from "../src/ai/questionToIntent";
+import { getLlmClient, LlmRequestError } from "../src/ai/llmClient";
+import { AnalysisNeededError, ClarificationNeededError, UnanswerableQuestionError } from "../src/ai/questionToIntent";
 import { closePool } from "../src/database/connection";
 import { closeUserConnections, registerDemoConnection, type DbConnection } from "../src/database/registry";
 import { IntentValidationError } from "../src/query-engine/errors";
@@ -27,7 +27,7 @@ import { compareResults, type CompareResult } from "./compare";
  * eval/results.json.
  */
 
-type Outcome = "answer" | "unanswerable" | "clarify" | "invalid" | "error";
+type Outcome = "answer" | "analysis" | "unanswerable" | "clarify" | "invalid" | "error";
 
 interface CaseResult {
   id: string;
@@ -110,10 +110,11 @@ async function runCase(c: EvalCase, db: DbConnection, retried = false): Promise<
   let reason: string | undefined;
   let answer: Awaited<ReturnType<typeof answerQuestion>> | undefined;
   try {
-    answer = await answerQuestion(c.question, db);
+    answer = await answerQuestion(c.question, db, getLlmClient(), { allowAnalysis: true }); // as in the app
     outcome = "answer";
   } catch (error) {
     if (error instanceof UnanswerableQuestionError) [outcome, reason] = ["unanswerable", error.reason];
+    else if (error instanceof AnalysisNeededError) [outcome, reason] = ["analysis", error.reason];
     else if (error instanceof ClarificationNeededError) [outcome, reason] = ["clarify", error.clarification.options.join(" | ")];
     else if (error instanceof IntentValidationError) [outcome, reason] = ["invalid", error.issues.map((i) => i.message).join("; ")];
     else if (error instanceof LlmRequestError && !retried) {

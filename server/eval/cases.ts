@@ -31,7 +31,7 @@ export type Expect =
    */
   | { sql: string | string[]; ordered?: boolean }
   /** The pipeline must not run a query; any of these outcomes passes. */
-  | { outcome: ("unanswerable" | "clarify")[] };
+  | { outcome: ("unanswerable" | "clarify" | "analysis")[] };
 
 export interface EvalCase {
   id: string;
@@ -419,6 +419,7 @@ export const CASES: EvalCase[] = [
   pagila("c01", "clarify", "Which films are the best?", ASK),
   pagila("c02", "clarify", "Show me the numbers", ASK),
   pagila("c03", "clarify", "Which store is doing best?", ASK),
-  pagila("c04", "clarify", "How are we doing?", ASK),
+  // Since routing exists, starting an overview with the agent is just as good as asking back
+  pagila("c04", "clarify", "How are we doing?", { outcome: ["clarify", "analysis"] }),
   bookstore("c05", "Which customers are the most important?", ASK, "clarify")
 ];

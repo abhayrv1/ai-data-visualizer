@@ -1,4 +1,4 @@
-import { ArrowUp, LoaderCircle, Sparkles } from 'lucide-react'
+import { ArrowUp, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import './QuestionBox.css'
 
@@ -9,14 +9,12 @@ interface QuestionBoxProps {
   value: string
   onChange: (value: string) => void
   onSubmit: (question: string) => void
-  /** Let the agent investigate with several queries. */
-  onAnalyze: (question: string) => void
   busy: boolean
   /** An example of a good question for this database. */
   placeholder?: string
 }
 
-export function QuestionBox({ value, onChange, onSubmit, onAnalyze, busy, placeholder = 'Ask a question about your data' }: QuestionBoxProps) {
+export function QuestionBox({ value, onChange, onSubmit, busy, placeholder = 'Ask a question about your data' }: QuestionBoxProps) {
   const [hint, setHint] = useState<string | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
 
@@ -28,7 +26,8 @@ export function QuestionBox({ value, onChange, onSubmit, onAnalyze, busy, placeh
     el.style.height = `${el.scrollHeight}px`
   }, [value])
 
-  const send = (to: (question: string) => void) => {
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault()
     const question = value.trim()
     if (question.length < MIN_QUESTION_LENGTH) {
       setHint('Type a question first, like "Revenue per month".')
@@ -36,12 +35,7 @@ export function QuestionBox({ value, onChange, onSubmit, onAnalyze, busy, placeh
       return
     }
     setHint(null)
-    to(question)
-  }
-
-  const submit = (event?: FormEvent) => {
-    event?.preventDefault()
-    send(onSubmit)
+    onSubmit(question)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -76,14 +70,6 @@ export function QuestionBox({ value, onChange, onSubmit, onAnalyze, busy, placeh
           aria-describedby={hint ? 'question-hint' : undefined}
           autoFocus
         />
-        <button
-          type="button"
-          className="question-box__analyze"
-          onClick={() => send(onAnalyze)}
-          title="Investigate with several queries and explain the findings"
-        >
-          <Sparkles size={15} aria-hidden="true" /> Analyze
-        </button>
         <button type="submit" className="question-box__submit" aria-label={busy ? 'Asking' : 'Ask'}>
           {busy ? <LoaderCircle size={18} className="spin" /> : <ArrowUp size={18} strokeWidth={2.25} />}
         </button>
@@ -94,7 +80,7 @@ export function QuestionBox({ value, onChange, onSubmit, onAnalyze, busy, placeh
             {hint}
           </span>
         ) : (
-          <span>Enter for one chart · Analyze for a "why" question with several steps</span>
+          <span>Enter to ask · Bigger questions, like "why did…", are investigated in several steps</span>
         )}
         {remaining < 100 && <span>{remaining} characters left</span>}
       </div>

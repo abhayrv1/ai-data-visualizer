@@ -9,6 +9,11 @@ import { QueryIntent } from "../query-engine/schema";
  *                   ("best customers": by money spent or by number of rentals?).
  *                   Each option is a complete question the user can pick, so a
  *                   click simply asks that question — no conversation state needed.
+ *   - analyze:      one query is not enough ("why did revenue drop?"): hand over to the
+ *                   analyst agent. The text says why, and is shown to the user.
+ *
+ * Choosing the route in the SAME answer as the intent means simple questions pay no
+ * extra AI call for the decision.
  *
  * Giving the model honest "I can't" / "which one?" options matters: without them it
  * is forced to invent an intent, and the user gets a confident but wrong chart.
@@ -24,10 +29,11 @@ export const LlmResponse = z
   .strictObject({
     intent: QueryIntent.optional(),
     unanswerable: z.string().trim().min(1).max(300).optional(),
-    clarify: Clarification.optional()
+    clarify: Clarification.optional(),
+    analyze: z.string().trim().min(1).max(200).optional()
   })
-  .refine((r) => [r.intent, r.unanswerable, r.clarify].filter(Boolean).length === 1, {
-    message: 'Return exactly one of "intent", "unanswerable" or "clarify"'
+  .refine((r) => [r.intent, r.unanswerable, r.clarify, r.analyze].filter(Boolean).length === 1, {
+    message: 'Return exactly one of "intent", "unanswerable", "clarify" or "analyze"'
   });
 
 export type LlmResponse = z.output<typeof LlmResponse>;

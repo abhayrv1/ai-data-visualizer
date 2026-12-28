@@ -10,7 +10,8 @@
     "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --packages=external --format=cjs --sourcemap --outfile=dist/index.js",
     "start": "node --enable-source-maps dist/index.js",
     "eval": "tsx eval/run.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "eval:routing": "tsx eval/routing.ts"
   },
   "keywords": [],
   "author": "",

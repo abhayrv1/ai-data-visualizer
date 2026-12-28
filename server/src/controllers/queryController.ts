@@ -2,7 +2,8 @@ import type { Request, Response } from "express";
 import { DatabaseError } from "pg";
 import { z } from "zod";
 import { LlmNotConfiguredError, LlmRequestError } from "../ai/llmClient";
-import { ClarificationNeededError, UnanswerableQuestionError } from "../ai/questionToIntent";
+import { getLlmClient } from "../ai/llmClient";
+import { AnalysisNeededError, ClarificationNeededError, UnanswerableQuestionError } from "../ai/questionToIntent";
 import { IntentValidationError } from "../query-engine/errors";
 import { connectionOf } from "../middleware/resolveConnection";
 import { answerQuestion, runIntent } from "../services/queryService";
@@ -23,7 +24,7 @@ export async function askQuestionHandler(req: Request, res: Response) {
   }
 
   try {
-    const result = await answerQuestion(body.data.question, connectionOf(res));
+    const result = await answerQuestion(body.data.question, connectionOf(res), getLlmClient(), { allowAnalysis: true });
     res.json({ success: true, ...result });
   } catch (error) {
     sendQueryError(res, error);
@@ -63,6 +64,11 @@ function sendQueryError(res: Response, error: unknown) {
 export function describeQueryError(error: unknown): { status: number; body: { success: false; code: string; message: string; [detail: string]: unknown } } {
   if (error instanceof UnanswerableQuestionError) {
     return { status: 422, body: { success: false, code: "unanswerable", message: error.reason } };
+  }
+
+  if (error instanceof AnalysisNeededError) {
+    // Not a failure: the client continues with POST /api/analyze.
+    return { status: 422, body: { success: false, code: "needs_analysis", message: error.reason } };
   }
 
   if (error instanceof ClarificationNeededError) {

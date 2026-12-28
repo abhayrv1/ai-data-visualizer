@@ -48,6 +48,9 @@ function App() {
     agent.reset() // one answer on screen at a time
     const next = await ask(question)
 
+    // The AI decided that one query isn't enough: carry on with the agent.
+    if (next.status === 'error' && next.error.kind === 'needs_analysis') return analyze(question, next.error.message)
+
     if (next.status === 'success') {
       results.current.set(cacheKey(question), next.result)
       history.record({ question, outcome: 'ok', summary: summarize(next.result) })
@@ -61,10 +64,10 @@ function App() {
     }
   }
 
-  const analyze = async (question: string) => {
+  const analyze = async (question: string, reason?: string) => {
     setDraft(question)
     reset()
-    const done = await agent.start(question)
+    const done = await agent.start(question, reason)
     if (done.report) {
       analyses.current.set(cacheKey(question), done)
       const n = done.steps.length
@@ -183,7 +186,7 @@ function App() {
               <h1>Ask your database a question</h1>
               <p>
                 {db.active.kind === 'demo'
-                  ? 'Plain English in, a chart out. Every query is read-only.'
+                  ? 'Plain English in, charts and explanations out. Every query is read-only.'
                   : `Asking ${db.active.database}. Plain English in, a chart out. Every query is read-only.`}
               </p>
             </header>
@@ -193,7 +196,6 @@ function App() {
             value={draft}
             onChange={setDraft}
             onSubmit={submit}
-            onAnalyze={(q) => void analyze(q)}
             busy={state.status === 'loading'}
             placeholder={suggestions[1] ?? suggestions[0]}
           />
@@ -218,12 +220,13 @@ function App() {
               question={state.question}
               result={state.result}
               databaseLabel={db.active.label}
+              onAnalyze={() => void analyze(state.question)}
             />
           )}
 
           {state.status === 'error' && state.error.kind === 'needs_clarification' && state.error.clarification ? (
             <ClarifyCard question={state.question} clarification={state.error.clarification} onPick={submit} />
-          ) : state.status === 'error' && (
+          ) : state.status === 'error' && state.error.kind !== 'needs_analysis' && (
             <ErrorCard question={state.question} error={state.error} onRetry={() => void submit(state.question)} />
           )}
         </div>

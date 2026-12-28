@@ -44,6 +44,7 @@ http.interceptors.request.use((config) => {
 /** Everything that can go wrong, as one small set the UI knows how to show. */
 export type AppErrorKind =
   | 'unanswerable' // the model said this question can't be answered here
+  | 'needs_analysis' // one query isn't enough: continue with the agent
   | 'needs_clarification' // ambiguous question: pick one of the suggested questions
   | 'invalid_intent' // the model's answer was still invalid after the retry
   | 'llm_not_configured' // no Gemini key on the server
@@ -74,6 +75,7 @@ export type AskOutcome = Outcome<QueryResult>
 
 const KNOWN_CODES = new Set<AppErrorKind>([
   'unanswerable',
+  'needs_analysis',
   'needs_clarification',
   'invalid_intent',
   'llm_not_configured',

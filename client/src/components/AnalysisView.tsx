@@ -19,7 +19,7 @@ interface AnalysisViewProps {
  * number can be traced back to the query it came from.
  */
 export function AnalysisView({ analysis, databaseLabel, onStop, onRetry }: AnalysisViewProps) {
-  const { question, phase, steps, pending, report, error, stopped } = analysis
+  const { question, reason, phase, steps, pending, report, error, stopped } = analysis
   const [exporting, setExporting] = useState<'idle' | 'working' | 'failed'>('idle')
   const running = phase !== 'done'
   const anchor = (step: number) => `${analysis.id}-step-${step}`
@@ -45,6 +45,7 @@ export function AnalysisView({ analysis, databaseLabel, onStop, onRetry }: Analy
               <Sparkles size={13} aria-hidden="true" /> Analysis
             </p>
             <h2 className="analysis__question">{question}</h2>
+            {reason && running && <p className="analysis__reason">{reason}</p>}
           </div>
           {running && (
             <button type="button" className="analysis__button" onClick={onStop}>
