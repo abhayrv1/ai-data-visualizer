@@ -11,7 +11,8 @@
     "start": "node --enable-source-maps dist/index.js",
     "eval": "tsx eval/run.ts",
     "typecheck": "tsc",
-    "eval:routing": "tsx eval/routing.ts"
+    "eval:routing": "tsx eval/routing.ts",
+    "db:deploy": "tsx db/setup/deploy-demo.ts"
   },
   "keywords": [],
   "author": "",
