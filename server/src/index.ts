@@ -11,6 +11,7 @@ import {
   startIdleEviction
 } from "./database/registry";
 import { resolveConnection } from "./middleware/resolveConnection";
+import { analysisRouter } from "./routes/analysisRoutes";
 import { connectionRouter } from "./routes/connectionRoutes";
 import { schemaRouter } from "./routes/schemaRoutes";
 import { queryRouter } from "./routes/queryRoutes";
@@ -75,6 +76,9 @@ app.use("/api/schema", resolveConnection, schemaRouter);
 
 // Run queries (Phase 3: intent JSON directly; Phase 4: natural-language questions)
 app.use("/api/query", resolveConnection, queryRouter);
+
+// The analyst agent: several questions in a row, then an explanation (streamed)
+app.use("/api/analyze", resolveConnection, analysisRouter);
 
 // Connect your own database (test, connect, check, disconnect)
 app.use("/api/connections", connectionRouter);

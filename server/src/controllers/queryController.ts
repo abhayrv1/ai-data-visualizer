@@ -7,7 +7,7 @@ import { IntentValidationError } from "../query-engine/errors";
 import { connectionOf } from "../middleware/resolveConnection";
 import { answerQuestion, runIntent } from "../services/queryService";
 
-const QuestionBody = z.strictObject({
+export const QuestionBody = z.strictObject({
   question: z.string().trim().min(3, "Question is too short").max(500, "Question is too long (max 500 characters)")
 });
 
@@ -18,11 +18,7 @@ const QuestionBody = z.strictObject({
 export async function askQuestionHandler(req: Request, res: Response) {
   const body = QuestionBody.safeParse(req.body);
   if (!body.success) {
-    res.status(400).json({
-      success: false,
-      message: "Body must be { \"question\": string } (3–500 characters)",
-      issues: IntentValidationError.fromZod(body.error).issues
-    });
+    sendInvalidQuestion(res, body.error);
     return;
   }
 
@@ -50,53 +46,61 @@ export async function runIntentHandler(req: Request, res: Response) {
   }
 }
 
+export function sendInvalidQuestion(res: Response, error: z.ZodError) {
+  res.status(400).json({
+    success: false,
+    message: "Body must be { \"question\": string } (3–500 characters)",
+    issues: IntentValidationError.fromZod(error).issues
+  });
+}
+
 function sendQueryError(res: Response, error: unknown) {
+  const { status, body } = describeQueryError(error);
+  res.status(status).json(body);
+}
+
+/** HTTP status and safe message for anything the pipeline can throw. */
+export function describeQueryError(error: unknown): { status: number; body: { success: false; code: string; message: string; [detail: string]: unknown } } {
   if (error instanceof UnanswerableQuestionError) {
-    res.status(422).json({ success: false, code: "unanswerable", message: error.reason });
-    return;
+    return { status: 422, body: { success: false, code: "unanswerable", message: error.reason } };
   }
 
   if (error instanceof ClarificationNeededError) {
     // Like "unanswerable": no query ran. The client shows the options as buttons.
-    res.status(422).json({
+    return { status: 422, body: {
       success: false,
       code: "needs_clarification",
       message: error.clarification.question,
       clarification: error.clarification
-    });
-    return;
+    } };
   }
 
   if (error instanceof IntentValidationError) {
-    res.status(error.stage === "shape" ? 400 : 422).json({
+    return { status: error.stage === "shape" ? 400 : 422, body: {
       success: false,
       code: "invalid_intent",
       message: "Could not build a valid query for this request",
       stage: error.stage,
       issues: error.issues
-    });
-    return;
+    } };
   }
 
   if (error instanceof LlmNotConfiguredError) {
-    res.status(503).json({ success: false, code: "llm_not_configured", message: error.message });
-    return;
+    return { status: 503, body: { success: false, code: "llm_not_configured", message: error.message } };
   }
 
   if (error instanceof LlmRequestError) {
     console.error("LLM request failed:", error.message);
     // Vendor details (quota, key problems) stay in the server log.
-    res.status(502).json({ success: false, code: "llm_error", message: "The AI service could not process the question" });
-    return;
+    return { status: 502, body: { success: false, code: "llm_error", message: "The AI service could not process the question" } };
   }
 
   if (error instanceof DatabaseError && error.code === "57014") {
     // statement_timeout fired
-    res.status(504).json({ success: false, code: "timeout", message: "The query took too long and was cancelled" });
-    return;
+    return { status: 504, body: { success: false, code: "timeout", message: "The query took too long and was cancelled" } };
   }
 
   console.error("Query failed:", error);
   // Don't leak database internals to the client; the server log has the details.
-  res.status(500).json({ success: false, code: "query_failed", message: "The query could not be executed" });
+  return { status: 500, body: { success: false, code: "query_failed", message: "The query could not be executed" } };
 }
