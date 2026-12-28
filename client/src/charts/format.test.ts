@@ -25,6 +25,12 @@ describe('labels of compared periods', () => {
   })
 })
 
+it('counts things, not their ids', () => {
+  const count: OutputColumn = { name: 'n', category: 'number', sourceTable: 'payment', sourceColumn: 'payment_id', aggregate: 'count' }
+  expect(describeMeasure(count)).toBe('Number of payments')
+  expect(describeMeasure({ ...count, sourceColumn: 'customer_id', aggregate: 'count_distinct' })).toBe('Number of different customers')
+})
+
 describe('formatMeasure', () => {
   it('adds % and a plus sign for increases', () => {
     expect(formatMeasure(4.6102, changePct)).toBe('+4.61%')

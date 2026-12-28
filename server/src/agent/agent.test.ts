@@ -4,6 +4,7 @@ import { UnanswerableQuestionError } from "../ai/questionToIntent";
 import type { DatabaseSchema } from "../database/schema-types";
 import fixture from "../query-engine/__fixtures__/pagila-schema.json";
 import type { OutputColumn } from "../query-engine/compiler";
+import { fetchAnswer, offerAnswer, writeAnswer } from "../services/answerService";
 import type { QuestionResult } from "../services/queryService";
 import { checkReport, findUnsupportedNumbers, keepSupported, numbersIn } from "./checkNumbers";
 import { stepToText, summaryLines } from "./facts";
@@ -42,7 +43,7 @@ function fakeLlm(answers: { plan?: object[]; review?: object[]; explain?: object
   };
   return { llm, requests, nodes: () => requests.map((r) => r.node) };
 }
-const GOOD = { headline: "Revenue rose to 2,797 in October.", findings: [{ text: "September was the lowest month at 2,146.40.", step: 1 }] };
+const GOOD = { headline: "Revenue rose to 2,797 in October.", findings: [{ text: "September was the lowest month at 2,146.40.", step: 1 }], explanations: [] };
 
 async function run(answers: Parameters<typeof fakeLlm>[0], runQuestion?: (q: string) => Promise<QuestionResult>) {
   const fake = fakeLlm(answers);
@@ -119,9 +120,9 @@ describe("analyst graph", () => {
   });
 
   it("drops what is still unsupported after the second draft", async () => {
-    const bad = { headline: "Revenue fell by 47%.", findings: [{ text: "Down 47%.", step: 1 }, { text: "October reached 2,797.", step: 1 }] };
+    const bad = { headline: "Revenue fell by 47%.", findings: [{ text: "Down 47%.", step: 1 }, { text: "October reached 2,797.", step: 1 }], explanations: [{ text: "It halved to 1,234.", step: 1 }] };
     const { state } = await run({ plan: [{ questions: ["Q one?"] }], review: [{ questions: [] }], explain: [bad, bad] });
-    expect(state.report).toEqual({ headline: "Here is what the data shows", findings: [{ text: "October reached 2,797.", step: 1 }] });
+    expect(state.report).toEqual({ headline: "Here is what the data shows", findings: [{ text: "October reached 2,797.", step: 1 }], explanations: [] });
   });
 
   it("corrects an answer of the wrong shape once", async () => {
@@ -155,7 +156,7 @@ describe("number check", () => {
 
   it("checks that a finding points to a step with a result", () => {
     const failed: AnalysisStep = { question: "x", ok: false, reason: "no" };
-    const report = { headline: "Fine.", findings: [{ text: "Up.", step: 2 }, { text: "Up.", step: 9 }] };
+    const report = { headline: "Fine.", findings: [{ text: "Up.", step: 2 }, { text: "Up.", step: 9 }], explanations: [] };
     expect(checkReport(report, [step(), failed], "q")).toHaveLength(2);
     expect(keepSupported(report, [step(), failed], "q").findings).toEqual([]);
   });
@@ -170,11 +171,59 @@ describe("what the AI sees", () => {
     expect(summaryLines([month, { ...revenue, role: "change" }], ROWS, false)[0]).not.toContain("total");
   });
 
+  it("gives the largest group's share, so 'most' isn't a guess", () => {
+    const country: OutputColumn = { name: "country", category: "text", sourceTable: "country", sourceColumn: "country" };
+    const rows = [{ country: "Mexico", revenue: 43 }, { country: "India", revenue: 30 }, { country: "China", revenue: 27 }];
+    expect(summaryLines([country, revenue], rows, false)[0]).toContain("the highest is 43% of the total");
+    expect(summaryLines([month, revenue], ROWS, false)[0]).not.toContain("of the total"); // not for months
+  });
+
   it("shows only the first rows of a long result, but summarizes all of them", () => {
     const rows = Array.from({ length: 200 }, (_, i) => ({ month: `m${String(i).padStart(3, "0")}`, revenue: i }));
     const text = stepToText({ question: "q", ok: true, result: result("q", rows) }, 1);
     expect(text).toContain("(first 24 of 200 rows)");
     expect(text).toContain("highest 199 (m199)");
     expect(text.length).toBeLessThan(1500);
+  });
+});
+
+describe("the answer under a single chart", () => {
+  const chart = result("Revenue per month?", ROWS);
+  const scripted = (...answers: string[]) => {
+    const seen: string[] = [];
+    const llm: LlmClient = {
+      async generateJson({ messages }) {
+        seen.push(messages[0].text);
+        return { text: JSON.stringify({ answer: answers.shift() }), model: "fake" };
+      }
+    };
+    return { llm, seen };
+  };
+
+  it("keeps a correct answer, with one AI call", async () => {
+    const { llm, seen } = scripted("October was the best month with 2,797.03.");
+    expect(await writeAnswer(chart, llm)).toBe("October was the best month with 2,797.03.");
+    expect(seen).toHaveLength(1);
+  });
+
+  it("sends a wrong number back once, then drops only that sentence", async () => {
+    const { llm, seen } = scripted("It was 9,999.", "October led with 2,797. That is 88% more. September was lowest.");
+    expect(await writeAnswer(chart, llm)).toBe("October led with 2,797. September was lowest.");
+    expect(seen[1]).toContain("9,999 does not appear in the results");
+    expect(await writeAnswer(chart, scripted("It was 9,999.", "It was 8,888.").llm)).toBeNull();
+  });
+
+  it("needs no AI for an empty result", async () => {
+    expect(await writeAnswer({ ...chart, rows: [], rowCount: 0 }, scripted().llm)).toContain("Nothing in the database");
+  });
+
+  it("is written on demand, once, and forgotten after a while", async () => {
+    const { llm, seen } = scripted("October led with 2,797.");
+    const id = offerAnswer(chart, llm, 0);
+    expect(seen).toHaveLength(0);
+    expect(await Promise.all([fetchAnswer(id, 1), fetchAnswer(id, 1)])).toEqual(Array(2).fill("October led with 2,797."));
+    expect(seen).toHaveLength(1);
+    expect(fetchAnswer(id, 11 * 60_000)).toBeUndefined();
+    expect(fetchAnswer("unknown")).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 import { Code, FileDown, LoaderCircle, Sparkles, Table2 } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import type { QueryResult } from '../api/types'
+import { useAnswerText } from '../hooks/useAnswerText'
 import { selectChart, type ChartType } from '../charts/selectChart'
 import { limitNotice, resultSubtitle, sourceTables } from '../lib/resultText'
 import { ChartTypeSwitcher } from './ChartTypeSwitcher'
@@ -19,6 +20,8 @@ interface ResultCardProps {
   databaseLabel: string
   /** Offer the agent for a closer look. Not given for the agent's own steps. */
   onAnalyze?: () => void
+  /** Text for a chart of an analysis. A single question fetches its own answer. */
+  explanation?: string
 }
 
 type ExportState = 'idle' | 'working' | 'failed'
@@ -33,7 +36,7 @@ type Panel = 'data' | 'sql' | null
  * Render with a `key` per result: a new result starts again from the automatic
  * chart type with panels closed.
  */
-export function ResultCard({ question, result, databaseLabel, onAnalyze }: ResultCardProps) {
+export function ResultCard({ question, result, databaseLabel, onAnalyze, explanation }: ResultCardProps) {
   const spec = useMemo(
     () => selectChart(result.columns, result.rows, { groupsOverlap: result.warnings.length > 0 }),
     [result],
@@ -41,6 +44,9 @@ export function ResultCard({ question, result, databaseLabel, onAnalyze }: Resul
   const [chosen, setChosen] = useState<ChartType | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
   const [exporting, setExporting] = useState<ExportState>('idle')
+
+  const answer = useAnswerText(explanation === undefined ? result.answerId : undefined)
+  const text = explanation ?? answer.text
 
   const type = chosen && spec.available.includes(chosen) ? chosen : spec.type
   const togglePanel = (p: Exclude<Panel, null>) => setPanel((current) => (current === p ? null : p))
@@ -52,7 +58,7 @@ export function ResultCard({ question, result, databaseLabel, onAnalyze }: Resul
       // The PDF code (jsPDF, svg2pdf, autotable) is only downloaded on first use.
       const { exportPdf, reportInput } = await import('../lib/pdf/exportPdf')
       // Same chart type as on screen, including the user's own choice.
-      await exportPdf({ ...reportInput(question, result, databaseLabel, new Date()), type })
+      await exportPdf({ ...reportInput(question, result, databaseLabel, new Date(), text ?? undefined), type })
       setExporting('idle')
     } catch (err) {
       console.error('PDF export failed', err)
@@ -98,6 +104,18 @@ export function ResultCard({ question, result, databaseLabel, onAnalyze }: Resul
           </Suspense>
         )}
       </div>
+
+      {(text || answer.loading) && (
+        <div className="result-card__answer" aria-live="polite" aria-busy={answer.loading}>
+          {text ?? (
+            <>
+              <span className="sr-only">Writing the answer…</span>
+              <span className="result-card__answer-line" aria-hidden="true" />
+              <span className="result-card__answer-line" aria-hidden="true" />
+            </>
+          )}
+        </div>
+      )}
 
       <footer className="result-card__footer">
         <span>

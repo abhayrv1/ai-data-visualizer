@@ -14,7 +14,7 @@ describe('applyEvent', () => {
     expect(a.pending).toEqual([])
     a = applyEvent(applyEvent(a, { type: 'plan', questions: ['C'] }), step('C'))
     expect(a.steps.map((s) => s.question)).toEqual(['A', 'B', 'C'])
-    a = applyEvent(applyEvent(a, { type: 'explaining' }), { type: 'report', report: { headline: 'H', findings: [] } })
+    a = applyEvent(applyEvent(a, { type: 'explaining' }), { type: 'report', report: { headline: 'H', findings: [], explanations: [] } })
     expect(a).toMatchObject({ phase: 'done', report: { headline: 'H' } })
   })
 })

@@ -53,6 +53,8 @@ export interface QueryResult {
   limitReached: boolean
   warnings: string[]
   durationMs: number
+  /** Fetch the answer in words with this (GET /api/query/answer/:id). */
+  answerId?: string
 }
 
 // ---------- analyst agent (POST /api/analyze) ----------
@@ -66,6 +68,8 @@ export interface AnalysisReport {
   headline: string
   /** `step`: which query the numbers come from (1 = first). */
   findings: { text: string; step: number }[]
+  /** The text under each chart. */
+  explanations: { text: string; step: number }[]
 }
 
 /** One line of the response stream. */

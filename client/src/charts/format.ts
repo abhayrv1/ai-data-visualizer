@@ -90,7 +90,9 @@ export function describeMeasure(column: OutputColumn): string {
   if (column.period) {
     return `${describeMeasure({ ...column, name: measureName(column), role: undefined, period: undefined })} (${column.period})`
   }
-  const source = humanize(column.sourceColumn)
+  // Counting ids means counting the things they stand for: "payment_id" → "payments".
+  const countsIds = column.aggregate?.startsWith('count') && /.+_id$/i.test(column.sourceColumn)
+  const source = countsIds ? pluralize(humanize(column.sourceColumn.slice(0, -3))) : humanize(column.sourceColumn)
   if (column.calculated) return withUnit(humanize(column.name), column)
   if (!column.aggregate) return humanize(column.name)
   if (column.aggregate === 'count') {

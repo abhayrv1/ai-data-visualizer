@@ -100,20 +100,20 @@ describe('buildReport', () => {
 })
 
 describe('buildAnalysisReport', () => {
-  it('puts the findings first, then each step on its own page with a short table', async () => {
+  it('puts the findings first, then every chart with a short table, then the SQL', async () => {
     const chart = fakeChart(720, 300)
     const many = Array.from({ length: 200 }, (_, i) => ({ rating: `Customer ${i}`, film_count: i }))
     const doc = await buildAnalysisReport({
       question: 'Why did revenue drop?',
-      report: { headline: 'Fewer rentals.', findings: [{ text: 'Rentals fell by 16.1%.', step: 1 }, { text: 'A long finding. '.repeat(30), step: 3 }] },
+      report: { headline: 'Fewer rentals.', findings: [{ text: 'Rentals fell by 16.1%.', step: 1 }, { text: 'A long finding. '.repeat(30), step: 3 }], explanations: [] },
       sections: [
-        { step: 1, input: input(ratings, 'bar'), chart: chart.graphic },
-        { step: 3, input: input(many, 'table'), chart: null },
+        { input: { ...input(ratings, 'bar'), explanation: 'PG-13 has the most films. '.repeat(8) }, chart: chart.graphic },
+        { input: input(many, 'table'), chart: null },
       ],
       databaseLabel: 'Sample database (Pagila)',
       generatedAt: new Date(2026, 11, 28, 9, 30),
     })
-    expect(doc.getNumberOfPages()).toBe(3) // findings, step 1, step 3 (200 rows cut to 15)
+    expect(doc.getNumberOfPages()).toBe(3) // findings + first chart, 200 rows cut to 15, SQL
     expect(chart.boxes).toHaveLength(1)
   })
 })

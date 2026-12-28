@@ -104,6 +104,11 @@ export function askQuestion(question: string, signal?: AbortSignal): Promise<Ask
   return attempt(async () => (await http.post<QueryResult>('/query', { question }, { signal })).data)
 }
 
+/** The answer in words for a chart; null if nothing reliable could be written. */
+export function fetchAnswerText(answerId: string, signal?: AbortSignal): Promise<Outcome<string | null>> {
+  return attempt(async () => (await http.get<{ answer: string | null }>(`/query/answer/${answerId}`, { signal })).data.answer)
+}
+
 /**
  * Run the analyst agent. The server streams one JSON object per line while it works;
  * `onEvent` is called for each. Resolves when the stream ends.

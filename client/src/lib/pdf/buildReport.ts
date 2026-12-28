@@ -15,7 +15,8 @@ import { describeParams, formatGeneratedAt, pdfSafe, tableContent } from './repo
  *   footer on every page: source tables, database, model, page x of y
  *
  * An analysis by the agent uses the same layout: first the answer with its findings,
- * then one such section per step.
+ * then every chart with its explanation, and all the SQL together at the end, where it
+ * doesn't get in the way of reading.
  */
 
 /**
@@ -31,6 +32,8 @@ export interface ChartGraphic {
 export interface ReportInput {
   question: string
   subtitle: string
+  /** The answer in words, printed under the chart. */
+  explanation?: string
   notices: { tone: 'warning' | 'info'; text: string }[]
   /** The chart type on screen, so the PDF matches what the user chose. */
   type: ChartType
@@ -44,20 +47,18 @@ export interface ReportInput {
 export interface AnalysisReportInput {
   question: string
   report: AnalysisReport
-  /** Answered steps, with their number in the analysis (findings refer to it). */
-  sections: { step: number; input: ReportInput; chart: ChartGraphic | null }[]
+  /** One per answered query. */
+  sections: { input: ReportInput; chart: ChartGraphic | null }[]
   databaseLabel: string
   generatedAt: Date
 }
 
-/** Rows per table in an analysis: enough to check the findings, without 20-page tables. */
+/** Rows per table in an analysis: enough to check the text, without 20-page tables. */
 export const ANALYSIS_TABLE_ROWS = 15
 
 interface Section {
   input: ReportInput
   chart: ChartGraphic | null
-  /** Set for a step of an analysis: smaller title, shortened table. */
-  step?: number
 }
 
 // Units are PDF points (1/72 inch). A4 = 595 × 842 pt.
@@ -159,23 +160,36 @@ async function render(
       ensureSpace(16)
       setStyle({ size: 10.5 })
       doc.text('•', MARGIN, y, { baseline: 'top' })
-      paragraph(`${f.text} (Step ${f.step})`, { size: 10.5, leading: 1.45 }, contentWidth - 14, MARGIN + 14)
+      paragraph(f.text, { size: 10.5, leading: 1.45 }, contentWidth - 14, MARGIN + 14)
       y += 4
     }
     y += 4
-    paragraph('Written by AI. Every number was checked against the query results on the following pages.', { size: 8.5, color: COLOR.muted })
+    paragraph('Written by AI. Every number was checked against the query results in this report.', { size: 8.5, color: COLOR.muted })
     y += 10
   }
 
+  const inAnalysis = cover.report !== undefined
   let current = sections[0]
   for (const [i, section] of sections.entries()) {
     current = section
-    // Each step starts on its own page, so a chart is never far from its title.
-    if (section.step !== undefined || i > 0) {
-      doc.addPage()
-      y = MARGIN
+    // Short sections share a page; a chart is never separated from its title and text.
+    if (inAnalysis || i > 0) {
+      const before = y
+      ensureSpace(heightOf(section))
+      if (y === before) y += 26
     }
     await drawSection()
+  }
+  if (inAnalysis) {
+    doc.addPage()
+    y = MARGIN
+    paragraph('How the numbers were calculated', { size: 14, bold: true })
+    y += 2
+    paragraph('Every query is read-only.', { size: 9, color: COLOR.secondary })
+    for (const section of sections) {
+      heading(section.input.question)
+      drawSql(section.input.result)
+    }
   }
   drawFooters()
   return doc
@@ -183,9 +197,8 @@ async function render(
   // ---------- one section ----------
 
   async function drawSection() {
-    const { input, chart, step } = current
-    if (step !== undefined) paragraph(`Step ${step}`, { size: 9, color: COLOR.muted })
-    paragraph(input.question, { size: step === undefined ? 17 : 14, bold: true, leading: 1.25 })
+    const { input, chart } = current
+    paragraph(input.question, { size: inAnalysis ? 14 : 17, bold: true, leading: 1.25 })
     y += 3
     paragraph(input.subtitle, { size: 10, color: COLOR.secondary })
     y += 8
@@ -213,12 +226,38 @@ async function render(
       else paragraph("The chart couldn't be drawn for this PDF; the numbers are in the table below.", { size: 10, color: COLOR.secondary })
     }
 
+    // ---- the answer in words ----
+    if (input.explanation) {
+      y += 10
+      paragraph(input.explanation, { size: 11, leading: 1.5 })
+    }
+
     // ---- data ----
     heading(type === 'table' ? 'Result' : 'Data')
     drawTable()
 
     // ---- SQL ----
-    heading('SQL')
+    if (!inAnalysis) {
+      heading('SQL')
+      drawSql(result)
+    }
+  }
+
+  // ---------- pieces ----------
+
+  /** Roughly what a section needs up to its data table (at most one page). */
+  function heightOf({ input, chart }: Section): number {
+    const chartHeight = chart
+      ? Math.min((contentWidth / EXPORT_WIDTH) * chart.height, bottom - MARGIN)
+      : input.type === 'number'
+        ? Math.ceil(input.spec.measures.length / 3) * 64
+        : 60
+    const notices = input.notices.length * 44
+    const text = Math.ceil((input.explanation?.length ?? 0) / 85) * 17
+    return Math.min(70 + notices + chartHeight + text + 80, bottom - MARGIN)
+  }
+
+  function drawSql(result: QueryResult) {
     paragraph(result.sql.text, { size: 8.5, mono: true, leading: 1.4 })
     const params = describeParams(result.sql.values)
     if (params.length) {
@@ -228,7 +267,6 @@ async function render(
     }
   }
 
-  // ---------- pieces ----------
 
   async function drawChart(graphic: ChartGraphic) {
     const { type, spec } = current.input
@@ -312,7 +350,7 @@ async function render(
 
   function drawTable() {
     const { result } = current.input
-    const rows = current.step === undefined ? result.rows : result.rows.slice(0, ANALYSIS_TABLE_ROWS)
+    const rows = !inAnalysis ? result.rows : result.rows.slice(0, ANALYSIS_TABLE_ROWS)
     const table = tableContent(result.columns, rows)
     const align = (i: number) => (table.numeric[i] ? 'right' : 'left')
     autoTable(doc, {

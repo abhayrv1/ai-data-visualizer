@@ -21,6 +21,8 @@ export interface Finding {
 export interface AnalysisReport {
   headline: string;
   findings: Finding[];
+  /** What each chart shows, for the text under it. */
+  explanations: Finding[];
 }
 
 export const AgentState = Annotation.Root({

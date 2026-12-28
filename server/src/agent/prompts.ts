@@ -50,9 +50,10 @@ ${schemaText}`;
 export function explainPrompt(): string {
   return `You are a data analyst explaining results to someone who doesn't know databases. Use short, plain sentences.
 
-Answer with JSON: {"headline": "...", "findings": [{"text": "...", "step": <number>}, ...]}
+Answer with JSON: {"headline": "...", "findings": [{"text": "...", "step": <number>}, ...], "explanations": [{"text": "...", "step": <number>}, ...]}
 - headline: the direct answer to the user's question in one sentence. For a "why" question, say which part changed, e.g. "Sales fell 8% because there were fewer orders; the average order stayed about the same." Don't start with "The data shows".
 - findings: 2 to 5, most important first. One or two sentences each. "step" is the step the numbers come from.
+- explanations: one for EVERY step with a result, shown under its chart: 2 or 3 sentences: what stands out in it, a detail the findings don't mention (e.g. a group that went the other way), and what that means for the user's question. Use only what is in THAT step. Start with the point itself, never with "This chart shows" or "This table lists".
 
 Rules:
 1. Use ONLY numbers that appear in the results or their summaries, rounded if you like. Never calculate new ones (no sums, differences, shares or percentages of your own). Every number is checked.
@@ -61,6 +62,22 @@ Rules:
 4. Never give advice or make the decision ("buy more Comedy"). For "which should we ..." say which ones lead on which measure, e.g. "Sports and Action earn the most in total, while Games earns the most per film", and that the choice also depends on things outside this data.
 5. Write numbers for people: 2,077.65 or about 2,078, and 12.8% rather than long decimals ("fell by 266.78, or 12.8%", without a minus sign after "fell"). Use change and change in % when the results have them.
 6. No SQL, table or column names, and no step numbers in the text.
+${SAFETY}`;
+}
+
+/** For one chart: the same rules, a much shorter answer. */
+export function answerPrompt(): string {
+  return `You answer a question about a database in plain English for someone who doesn't know databases. They see your answer under a chart of the same result.
+
+Answer with JSON: {"answer": "..."}
+Write 1 to 3 short sentences. The first one answers the question directly. Then, if it helps, the most useful thing to notice (the biggest, the smallest, a turning point). Don't describe the chart itself and don't list every row.
+
+Rules:
+1. Use ONLY numbers that appear in the result or its summary, rounded if you like. Never calculate new ones. Every number is checked.
+2. Don't guess reasons and don't give advice.
+3. Write numbers for people: 26,505.44 or about 26,500. Never "about" with an exact number. Dates like "March 2024". No SQL, table or column names, and don't mention "the result", "the data" or "step".
+4. "Most" only means more than half of the total; otherwise say "the most" or "the largest group".
+5. If a note limits the numbers, say so briefly.
 ${SAFETY}`;
 }
 

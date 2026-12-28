@@ -1,4 +1,4 @@
-import type { QueryResult } from '../api/types'
+import type { AnalysisReport, QueryResult } from '../api/types'
 import { describeMeasure, humanize } from '../charts/format'
 import type { ChartSpec } from '../charts/selectChart'
 
@@ -26,4 +26,10 @@ export function sourceTables(result: QueryResult): string[] {
 
 export function limitNotice(rowCount: number): string {
   return `Showing the first ${rowCount.toLocaleString('en-US')} rows. Ask a narrower question to see the rest.`
+}
+
+/** The text for one chart; if the AI wrote none, the findings about it. */
+export function explanationFor(report: AnalysisReport, step: number): string {
+  const own = report.explanations.filter((e) => e.step === step)
+  return (own.length ? own : report.findings.filter((f) => f.step === step)).map((e) => e.text).join(' ')
 }

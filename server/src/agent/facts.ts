@@ -40,7 +40,12 @@ export function summaryLines(columns: OutputColumn[], rows: Record<string, unkno
 
     // Averages and percentages don't add up, and neither do overlapping groups.
     const adds = (c.aggregate === "sum" || c.aggregate === "count") && !c.unit && c.role !== "change" && !overlapping;
-    if (adds) parts.push(`total ${show(filled.reduce((sum, r) => sum + value(r), 0))}`);
+    if (adds) {
+      const total = filled.reduce((sum, r) => sum + value(r), 0);
+      parts.push(`total ${show(total)}`);
+      // So "most of" can be judged: 43% is the largest group, but not most.
+      if (total > 0 && !time) parts.push(`the highest is ${show((value(high) / total) * 100)}% of the total`);
+    }
 
     if (time && labels.length === 1 && !c.role) {
       const ordered = [...filled].sort((a, b) => String(a[time.name]).localeCompare(String(b[time.name])));

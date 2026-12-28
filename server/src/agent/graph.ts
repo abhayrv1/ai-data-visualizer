@@ -39,9 +39,11 @@ const Plan = z
     message: 'Return exactly one of "questions" (at least one) or "unanswerable"'
   });
 const Review = z.strictObject({ questions: z.array(Question).max(6) });
+const Finding = z.strictObject({ text: z.string().trim().min(3).max(600), step: z.number().int().min(1) });
 const Report = z.strictObject({
   headline: z.string().trim().min(3).max(400),
-  findings: z.array(z.strictObject({ text: z.string().trim().min(3).max(600), step: z.number().int().min(1) })).min(1).max(6)
+  findings: z.array(Finding).min(1).max(6),
+  explanations: z.array(Finding).max(MAX_QUERIES).default([])
 });
 
 export interface AgentDeps {

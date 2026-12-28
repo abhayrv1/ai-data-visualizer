@@ -63,18 +63,22 @@ export function checkReport(report: AnalysisReport, steps: AnalysisStep[], quest
     if (bad.length) problems.push(`${where}: ${bad.join(", ")} does not appear in the results`);
   };
   check(report.headline, "headline");
-  report.findings.forEach((f, i) => {
-    check(f.text, `finding ${i + 1}`);
-    if (!steps[f.step - 1]?.ok) problems.push(`finding ${i + 1}: step ${f.step} has no result to refer to`);
-  });
+  for (const [name, items] of [["finding", report.findings], ["explanation", report.explanations]] as const) {
+    items.forEach((f, i) => {
+      check(f.text, `${name} ${i + 1}`);
+      if (!steps[f.step - 1]?.ok) problems.push(`${name} ${i + 1}: step ${f.step} has no result to refer to`);
+    });
+  }
   return problems;
 }
 
 /** Last resort after the second draft: keep only what can be backed up. */
 export function keepSupported(report: AnalysisReport, steps: AnalysisStep[], question: string): AnalysisReport {
   const fine = (text: string) => findUnsupportedNumbers(text, steps, question).length === 0;
+  const supported = (f: { text: string; step: number }) => fine(f.text) && Boolean(steps[f.step - 1]?.ok);
   return {
     headline: fine(report.headline) ? report.headline : "Here is what the data shows",
-    findings: report.findings.filter((f) => fine(f.text) && steps[f.step - 1]?.ok)
+    findings: report.findings.filter(supported),
+    explanations: report.explanations.filter(supported)
   };
 }

@@ -48,6 +48,27 @@
   min-width: 0;
 }
 
+.result-card__answer {
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+/* Two lines of placeholder: the text takes a moment longer than the chart */
+.result-card__answer-line {
+  display: block;
+  height: 12px;
+  margin: 5px 0;
+  border-radius: 3px;
+  background: var(--surface-hover);
+}
+
+.result-card__answer-line:last-child {
+  width: 60%;
+}
+
 .result-card__footer {
   display: flex;
   justify-content: space-between;

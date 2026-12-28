@@ -1,7 +1,7 @@
 import { svg2pdf } from 'svg2pdf.js'
 import type { AnalysisReport, AnalysisStep, QueryResult } from '../../api/types'
 import { selectChart } from '../../charts/selectChart'
-import { limitNotice, resultSubtitle, sourceTables } from '../resultText'
+import { explanationFor, limitNotice, resultSubtitle, sourceTables } from '../resultText'
 import { buildAnalysisReport, buildReport, type AnalysisReportInput, type ChartGraphic, type ReportInput } from './buildReport'
 import { renderChartSvg } from './chartSvg'
 import { pdfFileName } from './reportContent'
@@ -28,19 +28,26 @@ export async function exportAnalysisPdf(analysis: {
   const sections: AnalysisReportInput['sections'] = []
   for (const [i, step] of steps.entries()) {
     if (!step.ok) continue
-    const input = reportInput(step.question, step.result, databaseLabel, generatedAt)
-    sections.push({ step: i + 1, input, chart: await chartFor(input) })
+    const input = reportInput(step.question, step.result, databaseLabel, generatedAt, explanationFor(report, i + 1))
+    sections.push({ input, chart: await chartFor(input) })
   }
   const doc = await buildAnalysisReport({ question, report, sections, databaseLabel, generatedAt })
   doc.save(pdfFileName(question, generatedAt))
 }
 
 /** Everything the PDF needs about one result, with the automatic chart type. */
-export function reportInput(question: string, result: QueryResult, databaseLabel: string, generatedAt: Date): ReportInput {
+export function reportInput(
+  question: string,
+  result: QueryResult,
+  databaseLabel: string,
+  generatedAt: Date,
+  explanation?: string,
+): ReportInput {
   const spec = selectChart(result.columns, result.rows, { groupsOverlap: result.warnings.length > 0 })
   return {
     question,
     subtitle: resultSubtitle(spec, result),
+    explanation,
     notices: [
       ...result.warnings.map((text) => ({ tone: 'warning' as const, text })),
       ...(result.limitReached ? [{ tone: 'info' as const, text: limitNotice(result.rowCount) }] : []),

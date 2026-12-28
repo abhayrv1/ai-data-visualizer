@@ -1,6 +1,7 @@
 import { Check, CircleAlert, FileDown, LoaderCircle, Sparkles, Square } from 'lucide-react'
 import { useState } from 'react'
 import type { Analysis } from '../hooks/useAnalysis'
+import { explanationFor } from '../lib/resultText'
 import { ErrorCard } from './ErrorCard'
 import { Notice } from './Notice'
 import { ResultCard } from './ResultCard'
@@ -14,15 +15,15 @@ interface AnalysisViewProps {
 }
 
 /**
- * The agent at work: the answer on top (once it's there), then what it did step by
- * step, then the chart behind every step. Each finding links to its chart, so any
- * number can be traced back to the query it came from.
+ * The agent at work. While it runs: what it is looking at. Afterwards: the answer in
+ * plain English, then every chart with its explanation. How it got there (the list of
+ * queries) folds away, because most people only want the answer.
  */
 export function AnalysisView({ analysis, databaseLabel, onStop, onRetry }: AnalysisViewProps) {
   const { question, reason, phase, steps, pending, report, error, stopped } = analysis
   const [exporting, setExporting] = useState<'idle' | 'working' | 'failed'>('idle')
   const running = phase !== 'done'
-  const anchor = (step: number) => `${analysis.id}-step-${step}`
+  const answered = steps.filter((s) => s.ok).length
 
   const downloadPdf = async () => {
     setExporting('working')
@@ -35,6 +36,24 @@ export function AnalysisView({ analysis, databaseLabel, onStop, onRetry }: Analy
       setExporting('failed')
     }
   }
+
+  const stepList = (
+    <ol className="analysis__steps">
+      {phase === 'planning' && <Step state="active">Planning what to look at…</Step>}
+      {steps.map((s, i) => (
+        <Step key={i} state={s.ok ? 'done' : 'failed'} detail={s.ok ? undefined : s.reason}>
+          {s.question}
+        </Step>
+      ))}
+      {pending.map((q, i) => (
+        <Step key={q} state={i === 0 ? 'active' : 'todo'}>
+          {q}
+        </Step>
+      ))}
+      {phase === 'querying' && pending.length === 0 && <Step state="active">Checking whether that is enough…</Step>}
+      {phase === 'explaining' && <Step state="active">Writing the findings and checking every number…</Step>}
+    </ol>
+  )
 
   return (
     <div className="analysis">
@@ -65,34 +84,24 @@ export function AnalysisView({ analysis, databaseLabel, onStop, onRetry }: Analy
             <p className="analysis__headline">{report.headline}</p>
             <ul className="analysis__findings">
               {report.findings.map((f, i) => (
-                <li key={i}>
-                  {f.text}{' '}
-                  <a className="analysis__source" href={`#${anchor(f.step)}`}>
-                    Step {f.step}
-                  </a>
-                </li>
+                <li key={i}>{f.text}</li>
               ))}
             </ul>
           </div>
         )}
 
-        <ol className="analysis__steps">
-          {phase === 'planning' && <Step state="active">Planning what to look at…</Step>}
-          {steps.map((s, i) => (
-            <Step key={i} state={s.ok ? 'done' : 'failed'} detail={s.ok ? undefined : s.reason}>
-              {s.question}
-            </Step>
-          ))}
-          {pending.map((q, i) => (
-            <Step key={q} state={i === 0 ? 'active' : 'todo'}>
-              {q}
-            </Step>
-          ))}
-          {phase === 'querying' && pending.length === 0 && <Step state="active">Checking whether that is enough…</Step>}
-          {phase === 'explaining' && <Step state="active">Writing the findings and checking every number…</Step>}
-        </ol>
+        {running ? (
+          stepList
+        ) : (
+          <details className="analysis__how" open={!report}>
+            <summary>
+              How this was found · {answered} {answered === 1 ? 'query' : 'queries'}
+            </summary>
+            {stepList}
+          </details>
+        )}
 
-        {report && <p className="analysis__footnote">Written by AI. Every number was checked against the query results below.</p>}
+        {report && <p className="analysis__footnote">Written by AI. Every number was checked against the query results.</p>}
         {stopped && <Notice tone="info">Stopped. The steps finished so far are below.</Notice>}
         {exporting === 'failed' && <Notice tone="danger">The PDF couldn't be created. Try again.</Notice>}
       </section>
@@ -102,10 +111,13 @@ export function AnalysisView({ analysis, databaseLabel, onStop, onRetry }: Analy
       {steps.map(
         (s, i) =>
           s.ok && (
-            <section key={i} id={anchor(i + 1)} className="analysis__chart" aria-label={`Step ${i + 1}`}>
-              <p className="analysis__step-label">Step {i + 1}</p>
-              <ResultCard question={s.question} result={s.result} databaseLabel={databaseLabel} />
-            </section>
+            <ResultCard
+              key={i}
+              question={s.question}
+              result={s.result}
+              databaseLabel={databaseLabel}
+              explanation={report ? explanationFor(report, i + 1) : ''}
+            />
           ),
       )}
     </div>

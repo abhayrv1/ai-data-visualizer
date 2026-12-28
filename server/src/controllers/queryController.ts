@@ -6,6 +6,7 @@ import { getLlmClient } from "../ai/llmClient";
 import { AnalysisNeededError, ClarificationNeededError, UnanswerableQuestionError } from "../ai/questionToIntent";
 import { IntentValidationError } from "../query-engine/errors";
 import { connectionOf } from "../middleware/resolveConnection";
+import { fetchAnswer, offerAnswer } from "../services/answerService";
 import { answerQuestion, runIntent } from "../services/queryService";
 
 export const QuestionBody = z.strictObject({
@@ -24,8 +25,27 @@ export async function askQuestionHandler(req: Request, res: Response) {
   }
 
   try {
-    const result = await answerQuestion(body.data.question, connectionOf(res), getLlmClient(), { allowAnalysis: true });
-    res.json({ success: true, ...result });
+    const llm = getLlmClient();
+    const result = await answerQuestion(body.data.question, connectionOf(res), llm, { allowAnalysis: true });
+    // The chart goes out now; the browser fetches the answer in words with this id.
+    res.json({ success: true, ...result, answerId: offerAnswer(result, llm) });
+  } catch (error) {
+    sendQueryError(res, error);
+  }
+}
+
+/**
+ * GET /api/query/answer/:id → { answer: string | null }
+ * The answer in words for a result of the last minutes (see answerService).
+ */
+export async function answerTextHandler(req: Request, res: Response) {
+  const text = fetchAnswer(String(req.params.id));
+  if (!text) {
+    res.status(404).json({ success: false, code: "answer_expired", message: "This answer is no longer available" });
+    return;
+  }
+  try {
+    res.json({ success: true, answer: await text });
   } catch (error) {
     sendQueryError(res, error);
   }
