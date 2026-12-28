@@ -17,18 +17,17 @@ browser ──► vercel.app (static React)  ── /api/* rewrite ──►  on
 ## 1. Database on Neon
 
 1. Create a project at neon.tech. Copy the **owner** connection string (it ends in `?sslmode=require`).
-2. Load Pagila (github.com/devrimgunduz/pagila): `pagila-schema.sql`, then `pagila-data.sql`.
+2. Put it in `server/.env` as `NEON_OWNER_URL=...` (never commit it) and run, in `server/`:
    ```powershell
-   psql "<neon owner url>" -f pagila-schema.sql
-   psql "<neon owner url>" -f pagila-data.sql
+   npm run db:deploy
    ```
-   `film_embedding` needs the pgvector extension; enable it in Neon (`CREATE EXTENSION vector`) or skip that table, as the local setup did.
-3. Create the read-only role the app uses:
-   ```powershell
-   psql "<neon owner url>" -v ro_password='<a long random password>' -f server/db/setup/readonly-role.sql
-   ```
-4. The app's `DATABASE_URL` is the same URL with `ai_readonly:<password>` as the user. On startup the server
-   refuses to run unless this role really is read-only (`assertReadOnlyConnection`).
+   The script copies your local sample database, creates the read-only role `ai_readonly` with a random password,
+   hides `staff.password`, checks that the new login can read but not write, and adds its connection string to
+   `server/.env` as `NEON_DATABASE_URL`. If `pg_dump` isn't on your PATH, set `PG_BIN` to PostgreSQL's `bin` folder.
+   `npm run db:deploy -- --login` only renews the login.
+3. `NEON_DATABASE_URL` is the app's `DATABASE_URL` on Render. It uses Neon's direct address, not the `-pooler` one: the
+   app sets options while connecting, which the pooler refuses. On startup the server refuses to run unless this role
+   really is read-only (`assertReadOnlyConnection`).
 
 Optional: load `server/db/setup/bookstore-demo.sql` into a second Neon database so visitors can try "Connect a database"
 with a second dataset.
@@ -37,7 +36,7 @@ with a second dataset.
 
 1. Render → **New → Blueprint** → choose this repository. It reads `render.yaml`.
 2. Fill in the three secrets:
-   - `DATABASE_URL`: the `ai_readonly` Neon URL from step 1
+   - `DATABASE_URL`: the value of `NEON_DATABASE_URL` from step 1
    - `GEMINI_API_KEY`: from aistudio.google.com/apikey (several keys separated by commas are tried in order)
    - `CLIENT_ORIGIN`: your Vercel URL (fill it in after step 3; only used for CORS if you call the API directly)
 3. Deploy. `https://<service>.onrender.com/api/database/health` should say "PostgreSQL connected successfully".

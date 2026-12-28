@@ -15,7 +15,7 @@ import type {
  * tables the current role OWNS or has a privilege other than SELECT on. Our app
  * connects as a SELECT-only role, so information_schema returns zero primary and
  * foreign keys. pg_catalog has no such filter, so we read it directly and apply our
- * own visibility rule: has_table_privilege / has_column_privilege(..., 'SELECT').
+ * own visibility rule: has_any_column_privilege / has_column_privilege(..., 'SELECT').
  *
  * Partitioned tables: Pagila's `payment` is split into monthly partitions
  * (payment_p2022_01, ...). We hide the partitions and expose only the parent;
@@ -85,7 +85,8 @@ const RELATIONS_SQL = `
      -- A materialized view created WITH NO DATA (never refreshed) errors on SELECT;
      -- don't offer it to the LLM.
      AND (c.relkind <> 'm' OR c.relispopulated)
-     AND has_table_privilege(c.oid, 'SELECT')
+     -- Any readable column is enough: hiding one (staff.password) must not hide the table.
+     AND has_any_column_privilege(c.oid, 'SELECT')
    ORDER BY c.relname`;
 
 const COLUMNS_SQL = `
