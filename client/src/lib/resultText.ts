@@ -9,7 +9,9 @@ import type { ChartSpec } from '../charts/selectChart'
 
 /** "Total amount by rating · 5 rows · 412 ms" */
 export function resultSubtitle(spec: ChartSpec, result: QueryResult): string {
-  const what = spec.measures.map(describeMeasure).join(', ')
+  // Several big numbers each have their own label; listing them again only adds noise.
+  const labelled = spec.type === 'number' && spec.measures.length > 1
+  const what = labelled ? '' : spec.measures.map(describeMeasure).join(', ')
   const by = spec.labelColumns.map((c) => humanize(c.name)).join(' ')
   const head = what ? (by && spec.type !== 'number' ? `${what} by ${by}` : what) : ''
   const rows = `${result.rowCount.toLocaleString('en-US')} ${result.rowCount === 1 ? 'row' : 'rows'}`

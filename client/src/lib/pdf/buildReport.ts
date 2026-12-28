@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
-import type { QueryResult } from '../../api/types'
+import type { AnalysisReport, QueryResult } from '../../api/types'
 import { describeMeasure, formatMeasure, formatNumber, rowLabel } from '../../charts/format'
 import type { ChartSpec, ChartType } from '../../charts/selectChart'
 import { EXPORT_WIDTH, PRINT_COLORS } from './chartSvg'
@@ -13,6 +13,9 @@ import { describeParams, formatGeneratedAt, pdfSafe, tableContent } from './repo
  *
  *   header line · question · subtitle · notices · chart · data table · SQL
  *   footer on every page: source tables, database, model, page x of y
+ *
+ * An analysis by the agent uses the same layout: first the answer with its findings,
+ * then one such section per step.
  */
 
 /**
@@ -36,6 +39,25 @@ export interface ReportInput {
   databaseLabel: string
   sourceTables: string[]
   generatedAt: Date
+}
+
+export interface AnalysisReportInput {
+  question: string
+  report: AnalysisReport
+  /** Answered steps, with their number in the analysis (findings refer to it). */
+  sections: { step: number; input: ReportInput; chart: ChartGraphic | null }[]
+  databaseLabel: string
+  generatedAt: Date
+}
+
+/** Rows per table in an analysis: enough to check the findings, without 20-page tables. */
+export const ANALYSIS_TABLE_ROWS = 15
+
+interface Section {
+  input: ReportInput
+  chart: ChartGraphic | null
+  /** Set for a step of an analysis: smaller title, shortened table. */
+  step?: number
 }
 
 // Units are PDF points (1/72 inch). A4 = 595 × 842 pt.
@@ -63,10 +85,23 @@ interface TextStyle {
   leading?: number
 }
 
-export async function buildReport(input: ReportInput, chart: ChartGraphic | null): Promise<jsPDF> {
+/** One chart with its data and SQL. */
+export function buildReport(input: ReportInput, chart: ChartGraphic | null): Promise<jsPDF> {
+  return render({ title: input.question, generatedAt: input.generatedAt, databaseLabel: input.databaseLabel }, [{ input, chart }])
+}
+
+/** The agent's findings, followed by every step they are based on. */
+export function buildAnalysisReport(a: AnalysisReportInput): Promise<jsPDF> {
+  return render({ title: a.question, generatedAt: a.generatedAt, databaseLabel: a.databaseLabel, report: a.report }, a.sections)
+}
+
+async function render(
+  cover: { title: string; generatedAt: Date; databaseLabel: string; report?: AnalysisReport },
+  sections: Section[],
+): Promise<jsPDF> {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true })
   doc.setProperties({
-    title: pdfSafe(input.question),
+    title: pdfSafe(cover.title),
     subject: 'Chart exported from AI Data Visualizer',
     creator: 'AI Data Visualizer',
   })
@@ -112,57 +147,91 @@ export async function buildReport(input: ReportInput, chart: ChartGraphic | null
   // ---- header ----
   setStyle({ size: 8, color: COLOR.muted })
   doc.text('AI Data Visualizer', MARGIN, y, { baseline: 'top' })
-  doc.text(formatGeneratedAt(input.generatedAt), pageWidth - MARGIN, y, { baseline: 'top', align: 'right' })
+  doc.text(formatGeneratedAt(cover.generatedAt), pageWidth - MARGIN, y, { baseline: 'top', align: 'right' })
   y += 22
 
-  paragraph(input.question, { size: 17, bold: true, leading: 1.25 })
-  y += 3
-  paragraph(input.subtitle, { size: 10, color: COLOR.secondary })
-  y += 8
-
-  // ---- notices (fan-out warnings, row limit) ----
-  for (const notice of input.notices) {
-    const colors = COLOR[notice.tone]
-    setStyle({ size: 9, color: colors.text })
-    const lines = doc.splitTextToSize(pdfSafe(notice.text), contentWidth - 20) as string[]
-    const height = lines.length * 9 * 1.35 + 12
-    ensureSpace(height)
-    doc.setFillColor(colors.bg)
-    doc.roundedRect(MARGIN, y, contentWidth, height, 4, 4, 'F')
-    doc.text(lines, MARGIN + 10, y + 6, { baseline: 'top', lineHeightFactor: 1.35 })
-    y += height + 6
-  }
-  y += 6
-
-  // ---- the chart ----
-  const { type, spec, result } = input
-  if (type === 'number') {
-    drawBigNumbers()
-  } else if (type !== 'table') {
-    if (chart) await drawChart(chart)
-    else paragraph("The chart couldn't be drawn for this PDF; the numbers are in the table below.", { size: 10, color: COLOR.secondary })
-  }
-
-  // ---- data ----
-  heading(type === 'table' ? 'Result' : 'Data')
-  drawTable()
-
-  // ---- SQL ----
-  heading('SQL')
-  paragraph(result.sql.text, { size: 8.5, mono: true, leading: 1.4 })
-  const params = describeParams(result.sql.values)
-  if (params.length) {
+  if (cover.report) {
+    paragraph(cover.title, { size: 17, bold: true, leading: 1.25 })
+    y += 8
+    paragraph(cover.report.headline, { size: 12, bold: true, leading: 1.4 })
     y += 6
-    paragraph('Parameters (sent separately from the SQL, never pasted into it):', { size: 8.5, color: COLOR.secondary })
-    for (const p of params) paragraph(p, { size: 8.5, mono: true, leading: 1.4 })
+    for (const f of cover.report.findings) {
+      ensureSpace(16)
+      setStyle({ size: 10.5 })
+      doc.text('•', MARGIN, y, { baseline: 'top' })
+      paragraph(`${f.text} (Step ${f.step})`, { size: 10.5, leading: 1.45 }, contentWidth - 14, MARGIN + 14)
+      y += 4
+    }
+    y += 4
+    paragraph('Written by AI. Every number was checked against the query results on the following pages.', { size: 8.5, color: COLOR.muted })
+    y += 10
   }
 
+  let current = sections[0]
+  for (const [i, section] of sections.entries()) {
+    current = section
+    // Each step starts on its own page, so a chart is never far from its title.
+    if (section.step !== undefined || i > 0) {
+      doc.addPage()
+      y = MARGIN
+    }
+    await drawSection()
+  }
   drawFooters()
   return doc
+
+  // ---------- one section ----------
+
+  async function drawSection() {
+    const { input, chart, step } = current
+    if (step !== undefined) paragraph(`Step ${step}`, { size: 9, color: COLOR.muted })
+    paragraph(input.question, { size: step === undefined ? 17 : 14, bold: true, leading: 1.25 })
+    y += 3
+    paragraph(input.subtitle, { size: 10, color: COLOR.secondary })
+    y += 8
+
+    // ---- notices (fan-out warnings, row limit) ----
+    for (const notice of input.notices) {
+      const colors = COLOR[notice.tone]
+      setStyle({ size: 9, color: colors.text })
+      const lines = doc.splitTextToSize(pdfSafe(notice.text), contentWidth - 20) as string[]
+      const height = lines.length * 9 * 1.35 + 12
+      ensureSpace(height)
+      doc.setFillColor(colors.bg)
+      doc.roundedRect(MARGIN, y, contentWidth, height, 4, 4, 'F')
+      doc.text(lines, MARGIN + 10, y + 6, { baseline: 'top', lineHeightFactor: 1.35 })
+      y += height + 6
+    }
+    y += 6
+
+    // ---- the chart ----
+    const { type, result } = input
+    if (type === 'number') {
+      drawBigNumbers()
+    } else if (type !== 'table') {
+      if (chart) await drawChart(chart)
+      else paragraph("The chart couldn't be drawn for this PDF; the numbers are in the table below.", { size: 10, color: COLOR.secondary })
+    }
+
+    // ---- data ----
+    heading(type === 'table' ? 'Result' : 'Data')
+    drawTable()
+
+    // ---- SQL ----
+    heading('SQL')
+    paragraph(result.sql.text, { size: 8.5, mono: true, leading: 1.4 })
+    const params = describeParams(result.sql.values)
+    if (params.length) {
+      y += 6
+      paragraph('Parameters (sent separately from the SQL, never pasted into it):', { size: 8.5, color: COLOR.secondary })
+      for (const p of params) paragraph(p, { size: 8.5, mono: true, leading: 1.4 })
+    }
+  }
 
   // ---------- pieces ----------
 
   async function drawChart(graphic: ChartGraphic) {
+    const { type, spec } = current.input
     // Same scale for every chart (720 px → page width); very tall bar charts shrink to one page.
     const maxHeight = bottom - MARGIN
     const scale = Math.min(contentWidth / EXPORT_WIDTH, maxHeight / graphic.height)
@@ -180,6 +249,7 @@ export async function buildReport(input: ReportInput, chart: ChartGraphic | null
 
   /** Several measures → which color is which (the on-screen legend is HTML, not SVG). */
   function drawSeriesLegend() {
+    const { spec } = current.input
     setStyle({ size: 9, color: COLOR.secondary })
     ensureSpace(14)
     let x = MARGIN
@@ -195,6 +265,7 @@ export async function buildReport(input: ReportInput, chart: ChartGraphic | null
 
   /** Donut legend to the right of the chart: color, name, value, share. */
   function drawPieLegend(x: number, top: number, chartHeight: number) {
+    const { spec, result } = current.input
     const measure = spec.measures[0]
     const values = result.rows.map((r) => Number(r[measure.name]) || 0)
     const total = values.reduce((a, b) => a + b, 0)
@@ -219,6 +290,7 @@ export async function buildReport(input: ReportInput, chart: ChartGraphic | null
 
   /** One row of big values with a label under each, like the on-screen card. */
   function drawBigNumbers() {
+    const { spec, result } = current.input
     const row = result.rows[0] ?? {}
     const columns = Math.min(spec.measures.length, 3)
     const cellWidth = contentWidth / columns
@@ -239,7 +311,9 @@ export async function buildReport(input: ReportInput, chart: ChartGraphic | null
   }
 
   function drawTable() {
-    const table = tableContent(result.columns, result.rows)
+    const { result } = current.input
+    const rows = current.step === undefined ? result.rows : result.rows.slice(0, ANALYSIS_TABLE_ROWS)
+    const table = tableContent(result.columns, rows)
     const align = (i: number) => (table.numeric[i] ? 'right' : 'left')
     autoTable(doc, {
       head: [table.head],
@@ -257,13 +331,17 @@ export async function buildReport(input: ReportInput, chart: ChartGraphic | null
     })
     y = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? y
     y += 4
+    if (rows.length < result.rows.length) {
+      y += 2
+      paragraph(`First ${rows.length} of ${result.rowCount.toLocaleString('en-US')} rows.`, { size: 8.5, color: COLOR.muted })
+    }
   }
 
   function drawFooters() {
     const pages = doc.getNumberOfPages()
-    const source = pdfSafe(
-      `Source: ${input.sourceTables.join(', ')} · ${input.databaseLabel} · answered by ${result.llm.model}`,
-    )
+    const tables = [...new Set(sections.flatMap((s) => s.input.sourceTables))]
+    const models = [...new Set(sections.map((s) => s.input.result.llm.model))]
+    const source = pdfSafe(`Source: ${tables.join(', ')} · ${cover.databaseLabel} · answered by ${models.join(', ')}`)
     for (let page = 1; page <= pages; page++) {
       doc.setPage(page)
       const lineY = pageHeight - MARGIN - 12

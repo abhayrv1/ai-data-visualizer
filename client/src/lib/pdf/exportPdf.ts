@@ -1,5 +1,8 @@
 import { svg2pdf } from 'svg2pdf.js'
-import { buildReport, type ChartGraphic, type ReportInput } from './buildReport'
+import type { AnalysisReport, AnalysisStep, QueryResult } from '../../api/types'
+import { selectChart } from '../../charts/selectChart'
+import { limitNotice, resultSubtitle, sourceTables } from '../resultText'
+import { buildAnalysisReport, buildReport, type AnalysisReportInput, type ChartGraphic, type ReportInput } from './buildReport'
 import { renderChartSvg } from './chartSvg'
 import { pdfFileName } from './reportContent'
 
@@ -9,12 +12,52 @@ import { pdfFileName } from './reportContent'
  * Everything happens in the browser: the data never goes to a PDF service.
  */
 export async function exportPdf(input: ReportInput): Promise<void> {
-  const svg =
-    input.type === 'table' || input.type === 'number'
-      ? null
-      : await renderChartSvg(input.type, input.spec, input.result.rows)
-  const doc = await buildReport(input, svg && vectorGraphic(svg))
+  const doc = await buildReport(input, await chartFor(input))
   doc.save(pdfFileName(input.question, input.generatedAt))
+}
+
+/** The agent's whole analysis as one PDF: findings first, then every step. */
+export async function exportAnalysisPdf(analysis: {
+  question: string
+  report: AnalysisReport
+  steps: AnalysisStep[]
+  databaseLabel: string
+  generatedAt: Date
+}): Promise<void> {
+  const { question, report, steps, databaseLabel, generatedAt } = analysis
+  const sections: AnalysisReportInput['sections'] = []
+  for (const [i, step] of steps.entries()) {
+    if (!step.ok) continue
+    const input = reportInput(step.question, step.result, databaseLabel, generatedAt)
+    sections.push({ step: i + 1, input, chart: await chartFor(input) })
+  }
+  const doc = await buildAnalysisReport({ question, report, sections, databaseLabel, generatedAt })
+  doc.save(pdfFileName(question, generatedAt))
+}
+
+/** Everything the PDF needs about one result, with the automatic chart type. */
+export function reportInput(question: string, result: QueryResult, databaseLabel: string, generatedAt: Date): ReportInput {
+  const spec = selectChart(result.columns, result.rows, { groupsOverlap: result.warnings.length > 0 })
+  return {
+    question,
+    subtitle: resultSubtitle(spec, result),
+    notices: [
+      ...result.warnings.map((text) => ({ tone: 'warning' as const, text })),
+      ...(result.limitReached ? [{ tone: 'info' as const, text: limitNotice(result.rowCount) }] : []),
+    ],
+    type: spec.type,
+    spec,
+    result,
+    databaseLabel,
+    sourceTables: sourceTables(result),
+    generatedAt,
+  }
+}
+
+async function chartFor({ type, spec, result }: ReportInput): Promise<ChartGraphic | null> {
+  if (type === 'table' || type === 'number') return null
+  const svg = await renderChartSvg(type, spec, result.rows)
+  return svg && vectorGraphic(svg)
 }
 
 /** svg2pdf turns SVG shapes and text into PDF vector drawing commands. */

@@ -1,5 +1,6 @@
 import axios, { AxiosError } from 'axios'
 import type {
+  AnalysisEvent,
   ApiErrorBody,
   Clarification,
   ConnectionInput,
@@ -101,6 +102,63 @@ export function askQuestion(question: string, signal?: AbortSignal): Promise<Ask
   return attempt(async () => (await http.post<QueryResult>('/query', { question }, { signal })).data)
 }
 
+/**
+ * Run the analyst agent. The server streams one JSON object per line while it works;
+ * `onEvent` is called for each. Resolves when the stream ends.
+ *
+ * fetch instead of axios: axios can't read a response piece by piece in the browser.
+ */
+export async function analyze(
+  question: string,
+  onEvent: (event: Exclude<AnalysisEvent, { type: 'error' }>) => void,
+  signal: AbortSignal,
+): Promise<Outcome<null>> {
+  try {
+    const response = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(activeConnectionId === DEMO_CONNECTION_ID ? {} : { 'X-Connection-Id': activeConnectionId }),
+      },
+      body: JSON.stringify({ question }),
+      signal,
+    })
+    if (!response.ok || !response.body) {
+      const body = (await response.json().catch(() => undefined)) as Partial<ApiErrorBody> | undefined
+      return { ok: false, error: fromErrorBody(body, response.status) }
+    }
+
+    let finished = false
+    for await (const event of readLines(response.body)) {
+      if (event.type === 'error') return { ok: false, error: fromErrorBody(event) }
+      if (event.type === 'report') finished = true
+      onEvent(event)
+    }
+    return finished
+      ? { ok: true, result: null }
+      : { ok: false, error: { kind: 'network', message: 'The connection to the server was lost during the analysis.' } }
+  } catch {
+    return signal.aborted
+      ? { ok: false, error: { kind: 'cancelled', message: 'Cancelled' } }
+      : { ok: false, error: { kind: 'network', message: "Can't reach the server. Check that the API is running." } }
+  }
+}
+
+/** Network chunks can end in the middle of a line, so keep the rest for the next one. */
+export async function* readLines(body: ReadableStream<Uint8Array>): AsyncGenerator<AnalysisEvent> {
+  const reader = body.pipeThrough(new TextDecoderStream() as ReadableWritablePair<string, Uint8Array>).getReader()
+  let rest = ''
+  while (true) {
+    const { done, value } = await reader.read()
+    rest += value ?? ''
+    const lines = rest.split('\n')
+    rest = lines.pop() ?? ''
+    for (const line of lines) if (line.trim()) yield JSON.parse(line) as AnalysisEvent
+    if (done) break
+  }
+  if (rest.trim()) yield JSON.parse(rest) as AnalysisEvent
+}
+
 /** Check connection details without keeping the connection. */
 export function testConnection(input: ConnectionInput): Promise<Outcome<ConnectionSummary>> {
   return attempt(async () => (await http.post<{ summary: ConnectionSummary }>('/connections/test', input)).data.summary)
@@ -140,6 +198,18 @@ export function fetchSchema(signal?: AbortSignal): Promise<Outcome<DatabaseSchem
   return attempt(async () => (await http.get<{ schema: DatabaseSchema }>('/schema', { signal })).data.schema)
 }
 
+function fromErrorBody(body: Partial<ApiErrorBody> | undefined, status?: number): AppError {
+  const code = body?.code as AppErrorKind | undefined
+  const kind: AppErrorKind = code && KNOWN_CODES.has(code) ? code : status === 400 ? 'bad_request' : 'unknown'
+  return {
+    kind,
+    status,
+    message: body?.message ?? `Request failed (${status})`,
+    issues: body?.issues,
+    clarification: body?.clarification,
+  }
+}
+
 function toAppError(error: unknown): AppError {
   if (axios.isCancel(error)) return { kind: 'cancelled', message: 'Cancelled' }
 
@@ -154,17 +224,7 @@ function toAppError(error: unknown): AppError {
       }
     }
 
-    const code = body?.code as AppErrorKind | undefined
-    const kind: AppErrorKind =
-      code && KNOWN_CODES.has(code) ? code : status === 400 ? 'bad_request' : 'unknown'
-
-    return {
-      kind,
-      status,
-      message: body?.message ?? `Request failed (${status})`,
-      issues: body?.issues,
-      clarification: body?.clarification,
-    }
+    return fromErrorBody(body, status)
   }
 
   return { kind: 'unknown', message: 'Something went wrong' }

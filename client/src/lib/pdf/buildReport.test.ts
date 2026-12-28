@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OutputColumn, QueryResult, Row } from '../../api/types'
 import { selectChart, type ChartType } from '../../charts/selectChart'
-import { buildReport, type ChartGraphic, type ReportInput } from './buildReport'
+import { buildAnalysisReport, buildReport, type ChartGraphic, type ReportInput } from './buildReport'
 
 // Builds real PDFs (without the chart SVG, which needs a browser) to check the
 // layout code runs for every chart type and paginates long results.
@@ -96,5 +96,24 @@ describe('buildReport', () => {
     const rows = Array.from({ length: 1000 }, (_, i) => ({ rating: `Customer ${i}`, film_count: i }))
     const doc = await buildReport(input(rows, 'table', columns, { limitReached: true }), null)
     expect(doc.getNumberOfPages()).toBeGreaterThan(10)
+  })
+})
+
+describe('buildAnalysisReport', () => {
+  it('puts the findings first, then each step on its own page with a short table', async () => {
+    const chart = fakeChart(720, 300)
+    const many = Array.from({ length: 200 }, (_, i) => ({ rating: `Customer ${i}`, film_count: i }))
+    const doc = await buildAnalysisReport({
+      question: 'Why did revenue drop?',
+      report: { headline: 'Fewer rentals.', findings: [{ text: 'Rentals fell by 16.1%.', step: 1 }, { text: 'A long finding. '.repeat(30), step: 3 }] },
+      sections: [
+        { step: 1, input: input(ratings, 'bar'), chart: chart.graphic },
+        { step: 3, input: input(many, 'table'), chart: null },
+      ],
+      databaseLabel: 'Sample database (Pagila)',
+      generatedAt: new Date(2026, 11, 28, 9, 30),
+    })
+    expect(doc.getNumberOfPages()).toBe(3) // findings, step 1, step 3 (200 rows cut to 15)
+    expect(chart.boxes).toHaveLength(1)
   })
 })

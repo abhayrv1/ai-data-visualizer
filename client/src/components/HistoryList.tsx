@@ -1,16 +1,17 @@
-import { CircleAlert, X } from 'lucide-react'
+import { CircleAlert, Sparkles, X } from 'lucide-react'
 import type { HistoryEntry } from '../hooks/useHistory'
 import './HistoryList.css'
 
 interface HistoryListProps {
   entries: HistoryEntry[]
   activeQuestion?: string
+  activeMode?: HistoryEntry['mode']
   onPick: (entry: HistoryEntry) => void
   onRemove: (id: string) => void
   onClear: () => void
 }
 
-export function HistoryList({ entries, activeQuestion, onPick, onRemove, onClear }: HistoryListProps) {
+export function HistoryList({ entries, activeQuestion, activeMode, onPick, onRemove, onClear }: HistoryListProps) {
   return (
     <nav className="history" aria-label="Question history">
       <div className="history__head">
@@ -27,7 +28,7 @@ export function HistoryList({ entries, activeQuestion, onPick, onRemove, onClear
       ) : (
         <ul className="history__list">
           {entries.map((entry) => {
-            const active = entry.question === activeQuestion
+            const active = entry.question === activeQuestion && entry.mode === activeMode
             return (
               <li key={entry.id} className={`history__item${active ? ' history__item--active' : ''}`}>
                 <button
@@ -39,6 +40,7 @@ export function HistoryList({ entries, activeQuestion, onPick, onRemove, onClear
                 >
                   <span className="history__question">{entry.question}</span>
                   <span className="history__meta">
+                    {entry.mode === 'analysis' && <Sparkles size={11} aria-hidden="true" />}
                     {entry.outcome !== 'ok' && <CircleAlert size={11} aria-hidden="true" />}
                     {entry.summary ?? (entry.outcome === 'unanswerable' ? "Couldn't answer" : 'Failed')} ·{' '}
                     {relativeTime(entry.askedAt)}

@@ -48,21 +48,9 @@ export function ResultCard({ question, result, databaseLabel }: ResultCardProps)
     setExporting('working')
     try {
       // The PDF code (jsPDF, svg2pdf, autotable) is only downloaded on first use.
-      const { exportPdf } = await import('../lib/pdf/exportPdf')
-      await exportPdf({
-        question,
-        subtitle,
-        notices: [
-          ...result.warnings.map((text) => ({ tone: 'warning' as const, text })),
-          ...(result.limitReached ? [{ tone: 'info' as const, text: limitNotice(result.rowCount) }] : []),
-        ],
-        type,
-        spec,
-        result,
-        databaseLabel,
-        sourceTables: sourceTables(result),
-        generatedAt: new Date(),
-      })
+      const { exportPdf, reportInput } = await import('../lib/pdf/exportPdf')
+      // Same chart type as on screen, including the user's own choice.
+      await exportPdf({ ...reportInput(question, result, databaseLabel, new Date()), type })
       setExporting('idle')
     } catch (err) {
       console.error('PDF export failed', err)

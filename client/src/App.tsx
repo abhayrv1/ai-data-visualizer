@@ -1,6 +1,7 @@
 import { BarChart3, Menu, Plus } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import type { ConnectionSummary, PublicConnection, QueryResult } from './api/types'
+import { AnalysisView } from './components/AnalysisView'
 import { ClarifyCard } from './components/ClarifyCard'
 import { ConnectDialog } from './components/ConnectDialog'
 import { ConnectionPicker } from './components/ConnectionPicker'
@@ -15,6 +16,7 @@ import { LoadingSteps } from './components/LoadingSteps'
 import { QuestionBox } from './components/QuestionBox'
 import { ResultCard } from './components/ResultCard'
 import { Sidebar } from './components/Sidebar'
+import { useAnalysis, type Analysis } from './hooks/useAnalysis'
 import { useAskQuestion } from './hooks/useAskQuestion'
 import { historyKey, useHistory, type HistoryEntry } from './hooks/useHistory'
 import { useSuggestedQuestions } from './hooks/useSuggestedQuestions'
@@ -25,6 +27,7 @@ function App() {
   const status = useConnectionStatus(db.active.id, db.forget)
   // Answers and the draft belong to the active database: switching shows a clean slate.
   const { state, ask, show, reset } = useAskQuestion(db.active.id)
+  const agent = useAnalysis(db.active.id)
   const [draftFor, setDraftFor] = useState({ connectionId: db.active.id, text: '' })
   const draft = draftFor.connectionId === db.active.id ? draftFor.text : ''
   const setDraft = (text: string) => setDraftFor({ connectionId: db.active.id, text })
@@ -37,10 +40,12 @@ function App() {
   // Results from this session, so revisiting a question doesn't call the AI again.
   // Keyed by database + question: the same question means different things per database.
   const results = useRef(new Map<string, QueryResult>())
+  const analyses = useRef(new Map<string, Analysis>())
   const cacheKey = (question: string) => `${db.active.id}\u0000${question}`
 
   const submit = async (question: string) => {
     setDraft(question)
+    agent.reset() // one answer on screen at a time
     const next = await ask(question)
 
     if (next.status === 'success') {
@@ -56,6 +61,21 @@ function App() {
     }
   }
 
+  const analyze = async (question: string) => {
+    setDraft(question)
+    reset()
+    const done = await agent.start(question)
+    if (done.report) {
+      analyses.current.set(cacheKey(question), done)
+      const n = done.steps.length
+      history.record({ question, mode: 'analysis', outcome: 'ok', summary: `Analysis · ${n} ${n === 1 ? 'step' : 'steps'}` })
+    } else if (done.error?.kind === 'connection_not_found') {
+      db.forget(db.active.id)
+    } else if (done.error && !['cancelled', 'network'].includes(done.error.kind)) {
+      history.record({ question, mode: 'analysis', outcome: done.error.kind === 'unanswerable' ? 'unanswerable' : 'error' })
+    }
+  }
+
   const onConnected = (connection: PublicConnection, summary: ConnectionSummary) => {
     setConnecting(false)
     closeNav()
@@ -65,8 +85,17 @@ function App() {
 
   const pickFromHistory = (entry: HistoryEntry) => {
     closeNav()
+    if (entry.mode === 'analysis') {
+      const saved = analyses.current.get(cacheKey(entry.question))
+      if (!saved) return void analyze(entry.question)
+      setDraft(entry.question)
+      reset()
+      agent.show(saved)
+      return
+    }
     const cached = results.current.get(cacheKey(entry.question))
     if (cached) {
+      agent.reset()
       setDraft(entry.question)
       show(entry.question, cached)
     } else {
@@ -77,9 +106,12 @@ function App() {
   const newQuestion = () => {
     closeNav()
     reset()
+    agent.reset()
     setDraft('')
     document.getElementById('question')?.focus()
   }
+
+  const idle = state.status === 'idle' && !agent.analysis
 
   return (
     <div className="app">
@@ -99,7 +131,8 @@ function App() {
         </button>
         <HistoryList
           entries={history.entries}
-          activeQuestion={state.status === 'idle' ? undefined : state.question}
+          activeQuestion={agent.analysis?.question ?? (state.status === 'idle' ? undefined : state.question)}
+          activeMode={agent.analysis ? 'analysis' : undefined}
           onPick={pickFromHistory}
           onRemove={history.remove}
           onClear={history.clear}
@@ -145,7 +178,7 @@ function App() {
             </Notice>
           ))}
 
-          {state.status === 'idle' && (
+          {idle && (
             <header className="intro">
               <h1>Ask your database a question</h1>
               <p>
@@ -160,10 +193,21 @@ function App() {
             value={draft}
             onChange={setDraft}
             onSubmit={submit}
+            onAnalyze={(q) => void analyze(q)}
             busy={state.status === 'loading'}
             placeholder={suggestions[1] ?? suggestions[0]}
           />
-          <ExampleQuestions questions={suggestions} onPick={submit} compact={state.status !== 'idle'} />
+          <ExampleQuestions questions={suggestions} onPick={submit} compact={!idle} />
+
+          {agent.analysis && (
+            <AnalysisView
+              key={agent.analysis.id}
+              analysis={agent.analysis}
+              databaseLabel={db.active.label}
+              onStop={agent.stop}
+              onRetry={() => void analyze(agent.analysis!.question)}
+            />
+          )}
 
           {state.status === 'loading' && <LoadingSteps question={state.question} startedAt={state.startedAt} />}
 

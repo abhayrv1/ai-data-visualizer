@@ -58,6 +58,26 @@
   background: var(--accent-hover);
 }
 
+.question-box__analyze {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.question-box__analyze:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .question-box__meta {
   display: flex;
   justify-content: space-between;

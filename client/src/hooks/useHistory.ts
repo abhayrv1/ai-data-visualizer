@@ -17,6 +17,8 @@ export interface HistoryEntry {
   question: string
   askedAt: number
   outcome: 'ok' | 'error' | 'unanswerable'
+  /** Asked with "Analyze" (the agent); missing = a normal question. */
+  mode?: 'analysis'
   /** e.g. "Bar chart · 16 rows" */
   summary?: string
   /**
@@ -68,7 +70,7 @@ export function useHistory(database: string) {
   const record = useCallback(
     (entry: Omit<HistoryEntry, 'id' | 'askedAt' | 'database'>) => {
       setAll((current) => {
-        const same = (e: HistoryEntry) => e.database === database && e.question.toLowerCase() === entry.question.toLowerCase()
+        const same = (e: HistoryEntry) => e.database === database && e.mode === entry.mode && e.question.toLowerCase() === entry.question.toLowerCase()
         const next: HistoryEntry = { ...entry, database, id: crypto.randomUUID(), askedAt: Date.now() }
         const mine = [next, ...current.filter((e) => e.database === database && !same(e))].slice(0, MAX_PER_DATABASE)
         return [...mine, ...current.filter((e) => e.database !== database)]

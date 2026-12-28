@@ -55,6 +55,27 @@ export interface QueryResult {
   durationMs: number
 }
 
+// ---------- analyst agent (POST /api/analyze) ----------
+
+/** One question the agent asked the database. */
+export type AnalysisStep =
+  | { question: string; ok: true; result: QueryResult }
+  | { question: string; ok: false; reason: string }
+
+export interface AnalysisReport {
+  headline: string
+  /** `step`: which query the numbers come from (1 = first). */
+  findings: { text: string; step: number }[]
+}
+
+/** One line of the response stream. */
+export type AnalysisEvent =
+  | { type: 'plan'; questions: string[] }
+  | { type: 'step'; step: AnalysisStep }
+  | { type: 'explaining' }
+  | { type: 'report'; report: AnalysisReport }
+  | ({ type: 'error' } & ApiErrorBody)
+
 // ---------- database connections ----------
 
 /** What the server shows about a connection (never the password). */
