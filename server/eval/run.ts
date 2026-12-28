@@ -19,6 +19,7 @@ import { compareResults, type CompareResult } from "./compare";
  *   --only=s01,j03     run some cases
  *   --category=join    run one category
  *   --parallel=2       questions in flight at once
+ *   --sql              show the SQL of failed questions
  *   --delay=2500       pause between questions in ms (free Gemini tiers have per-minute limits)
  *
  * Every question goes through the real pipeline (prompt → Gemini → Zod → validator
@@ -74,6 +75,7 @@ async function main() {
       results[i] = result;
       const mark = result.pass ? "PASS" : "FAIL";
       console.log(`${mark} ${c.id.padEnd(4)} ${c.question}${result.pass ? "" : `\n      → ${result.outcome}: ${result.reason ?? ""}`}`);
+      if (!result.pass && args.sql && result.sql) console.log(result.sql.replace(/^/gm, "      | ")); // --sql: show what ran
       await sleep(DELAY_MS);
     }
   };

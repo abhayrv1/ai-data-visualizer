@@ -104,6 +104,33 @@ describe("calculations", () => {
     expect(q.columns[0].unit).toBe("days");
   });
 
+  it("days since something: a date as a value, sent as a parameter", () => {
+    const last = { column: "rental_date", aggregate: "max" } as const;
+    const q = compile({
+      table: "rental",
+      select: [{ column: "customer_id" }],
+      calculations: [{ alias: "days_since", op: "days_between", left: { value: "2026-12-28" }, right: last }],
+      groupBy: [{ column: "customer_id" }]
+    });
+    expect(q.text).toContain(`EXTRACT(EPOCH FROM ($1::timestamp::timestamp - max("rental_date")::timestamp)) / 86400`);
+    expect(q.values[0]).toBe("2026-12-28");
+    const calc = (left: object, right: object, op = "days_between") => ({ table: "rental", calculations: [{ alias: "x", op, left, right }] });
+    expect(shapeError(calc(last, last))).toContain("compares a value with itself");
+    expect(issuesFor(calc({ value: "today" }, last) as QueryIntentInput)[0]).toContain("days_between needs two dates");
+    expect(issuesFor(calc({ value: "2026-12-28" }, { column: "*", aggregate: "count" }, "subtract") as QueryIntentInput)[0]).toContain("subtract needs numbers");
+  });
+
+  it("never adds, averages or calculates with ids, only counts them", () => {
+    const sum = (column: string) => issuesFor({ table: "payment", select: [{ column, aggregate: "sum" }] });
+    expect(sum("rental_id")[0]).toContain('"rental_id" is an id'); // foreign key
+    expect(sum("payment_id")[0]).toContain('"payment_id" is an id'); // primary key
+    expect(sum("amount")).toEqual([]);
+    const calc = (left: object) =>
+      issuesFor({ table: "payment", calculations: [{ alias: "x", op: "multiply", left, right: { value: 1 }, aggregate: "sum" }] } as QueryIntentInput);
+    expect(calc({ column: "rental_id" })[0]).toContain("is an id");
+    expect(issuesFor({ table: "payment", select: [{ column: "rental_id", aggregate: "count_distinct" }] })).toEqual([]);
+  });
+
   it("checks operand types and names against the schema", () => {
     const calc = (left: object, right: object, op = "subtract") =>
       issuesFor({ table: "film", select: [{ column: "title" }], calculations: [{ alias: "x", op, left, right }] } as QueryIntentInput);

@@ -154,7 +154,7 @@ export function compileIntent(intent: QueryIntent, schema: DatabaseSchema, now: 
   // ---- calculations ----
   const levels = fieldLevels(intent);
   const operandExpression = (o: Operand, period?: string): string => {
-    if (o.value !== undefined) return `${param(o.value)}::numeric`;
+    if (o.value !== undefined) return `${param(o.value)}::${typeof o.value === "number" ? "numeric" : "timestamp"}`;
     if (o.field !== undefined) {
       const calc = intent.calculations.find((c) => c.alias === o.field);
       if (calc) return calcExpression(calc, period);

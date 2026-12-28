@@ -105,13 +105,18 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
         path: ["select", i, "aggregate"],
         message: `Cannot use ${item.aggregate} on "${col.name}" (${col.dataType}).`
       });
+    } else if ((item.aggregate === "sum" || item.aggregate === "avg") && isKey(item.table ?? base, col, schema)) {
+      issues.push({ path: ["select", i, "aggregate"], message: idMessage(col.name) });
     }
   });
 
   // ---- calculations ----
   /** What kind of value an operand is, or undefined if it's broken (already reported). */
   const operandCategory = (o: Operand, path: Path): { category: ColumnCategory; name: string; dataType?: string } | undefined => {
-    if (o.value !== undefined) return { category: "number", name: String(o.value) };
+    if (o.value !== undefined) {
+      const category = typeof o.value === "number" ? "number" : isIsoDate(o.value) ? "datetime" : "text";
+      return { category, name: String(o.value) };
+    }
     if (o.field !== undefined) {
       // Calculations always give numbers; an aggregate can be a date (min/max of a date column).
       const item = intent.select.find((s) => s.aggregate && outputName(s) === o.field);
@@ -124,8 +129,13 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
       issues.push({ path: [...path, "aggregate"], message: `Cannot use ${o.aggregate} on "${col.name}" (${col.dataType}).` });
       return undefined;
     }
-    const counts = o.aggregate === "count" || o.aggregate === "count_distinct";
-    return { category: counts ? "number" : col.category, name: col.name, dataType: col.dataType };
+    // Any maths on ids is meaningless; only counting them makes sense.
+    const isCount = o.aggregate === "count" || o.aggregate === "count_distinct";
+    if (!isCount && isKey(o.table ?? base, col, schema)) {
+      issues.push({ path, message: idMessage(col.name) });
+      return undefined;
+    }
+    return { category: isCount ? "number" : col.category, name: col.name, dataType: col.dataType };
   };
 
   intent.calculations.forEach((calc, i) => {
@@ -271,6 +281,20 @@ export function validateIntent(intent: QueryIntent, schema: DatabaseSchema): Int
 
   return issues;
 }
+
+/**
+ * Is this column an id: part of a foreign key, or a primary key named like one? Ids are
+ * stored as numbers, but adding or averaging them gives nonsense that looks precise.
+ */
+function isKey(table: string, col: ColumnInfo, schema: DatabaseSchema): boolean {
+  return (
+    (col.isPrimaryKey && /(^|_)id$/i.test(col.name)) ||
+    schema.relationships.some((r) => r.fromTable === table && r.fromColumns.includes(col.name))
+  );
+}
+
+const idMessage = (name: string) =>
+  `"${name}" is an id, so its values can't be added, averaged or calculated with. To count them use aggregate "count" or "count_distinct".`;
 
 /** What an aggregated select item returns: counts, sums and averages are numbers, min/max keep the column's type. */
 export function aggregateCategory(

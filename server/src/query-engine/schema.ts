@@ -100,7 +100,7 @@ export const CALC_OPS = ["add", "subtract", "multiply", "divide", "percent", "da
  *   { column: "unit_price" }                      a column, per row
  *   { column: "amount", aggregate: "sum" }        an aggregate
  *   { field: "revenue" }                          an earlier calculation or an aggregate's alias
- *   { value: 1.2 }                                a number
+ *   { value: 1.2 }  or  { value: "2026-12-28" }    a number, or a date for days_between
  */
 export const Operand = z
   .strictObject({
@@ -108,7 +108,7 @@ export const Operand = z
     column: z.union([z.literal("*"), Identifier]).optional(),
     aggregate: Aggregate.optional(),
     field: Identifier.optional(),
-    value: z.number().optional()
+    value: z.union([z.number(), z.string().max(40)]).optional()
   })
   .superRefine((o, ctx) => {
     const given = [o.column, o.field, o.value].filter((v) => v !== undefined).length;
@@ -444,6 +444,9 @@ function checkCalculations(intent: QueryIntent, hasAggregate: boolean, issue: Is
     }
     if (calc.op === "percent_of_total" && row) {
       issue([...path, "left"], "percent_of_total needs an aggregate: a column with \"aggregate\" or the alias of one");
+    }
+    if (["subtract", "divide", "percent", "days_between"].includes(calc.op) && JSON.stringify(calc.left) === JSON.stringify(calc.right)) {
+      issue(path, `compares a value with itself, so the result is always the same. For the time until today use today's date as {"value": "YYYY-MM-DD"}`);
     }
     if (calc.op === "multiply" && operands.every(([, o]) => isSum(o!, intent))) {
       // Looks plausible, but is far too high: (2 + 3) × (10 + 20) is not 2 × 10 + 3 × 20.

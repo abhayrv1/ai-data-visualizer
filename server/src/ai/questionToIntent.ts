@@ -157,7 +157,7 @@ function checkResponse(raw: string, schema: DatabaseSchema): CheckResult {
 }
 
 /** Tolerate ```json fences, which models occasionally add even in JSON mode. */
-function stripCodeFence(text: string): string {
+export function stripCodeFence(text: string): string {
   const match = text.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   return match ? match[1] : text;
 }
