@@ -21,6 +21,12 @@ describe("schemaToText", () => {
     expect(text).toContain("- payment_date: datetime");
   });
 
+  it("shows which dates a column covers", () => {
+    const copy = structuredClone(schema);
+    copy.tables.payment.columns.find((c) => c.name === "payment_date")!.range = { from: "2022-01-23", to: "2026-07-03" };
+    expect(schemaToText(copy)).toContain("- payment_date: datetime, data from 2022-01-23 to 2026-07-03");
+  });
+
   it("flags 'other' columns as null-check only", () => {
     expect(text).toContain("special_features: other (text[]), only is_null/is_not_null filters");
   });

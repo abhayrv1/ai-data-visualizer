@@ -176,6 +176,19 @@ describe("questionToIntent", () => {
       }
     });
 
+    it("does the same for 'the last 2 years', but not for 'the last 5 rentals'", async () => {
+      for (const q of ["Rentals in the last 2 years?", "How many rentals this month?", "Rentals in recent years"]) {
+        const llm = new FakeLlm([intent([]), in2024]);
+        expect((await questionToIntent(q, schema, llm)).intent.filters).toHaveLength(2);
+        expect(llm.requests[1].messages.at(-1)?.text).toContain("no date filter");
+      }
+      for (const [q, answer] of [["Show the last 5 rentals", intent([])], ["Rentals in the past year", in2024]]) {
+        const llm = new FakeLlm([answer]);
+        await questionToIntent(q, schema, llm);
+        expect(llm.requests).toHaveLength(1);
+      }
+    });
+
     it("is satisfied by one of the years, and by the day after 'after 2023'", async () => {
       for (const q of ["Rentals in 2024 against 2022?", "Rentals after 2023?"]) {
         const llm = new FakeLlm([in2024]);

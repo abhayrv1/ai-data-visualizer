@@ -133,7 +133,7 @@ The questions cover two databases (Pagila, a film-rental store, and a generated 
 
 - **Client:** React 19, Vite, TypeScript, Recharts, jsPDF + svg2pdf.js, axios
 - **Server:** Node, Express 5, TypeScript, `pg`, Zod 4, LangGraph.js, `@google/genai` (Gemini with a model fallback chain)
-- **Tests:** Vitest. The server suite runs 377 tests, including integration tests on a live Postgres; the client suite runs 62.
+- **Tests:** Vitest. The server suite runs 383 tests, including integration tests on a live Postgres; the client suite runs 62.
 
 ## Run it locally
 

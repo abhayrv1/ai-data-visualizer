@@ -133,7 +133,7 @@ A column reference is {"table"?: "<table>", "column": "<column>"}; "table" defau
 4. If any select item has an aggregate, every select item WITHOUT an aggregate must also be in "groupBy" with the same "table" and "bucket".
 5. "bucket" only on datetime columns, never together with an aggregate. Use it for "per day/week/month/quarter/year" and trends over time.
 6. Filter values must match the column type: numbers for number columns, true/false for boolean, ISO dates like "2022-06-01" for datetime, and for columns with "one of:" use one of those exact values.
-7. Date ranges: use gte for the start and lt for the day after the end (e.g. June 2022 → gte "2022-06-01", lt "2022-07-01"); never "between" for dates. Today's date is ${now.toISOString().slice(0, 10)}.
+7. Date ranges: use gte for the start and lt for the day after the end (e.g. June 2022 → gte "2022-06-01", lt "2022-07-01"); never "between" for dates. Today's date is ${now.toISOString().slice(0, 10)}. Date columns show which period they cover ("data from ... to ..."): "recent", "latest" or "the last few years" count back from the END of that period, not from today, and a year or month that is only partly covered is not comparable with a full one.
 8. Text search ("with LOVE in the title", "names starting with A"): contains / starts_with / ends_with, case-insensitive. Several allowed values: in. Number ranges: between (inclusive).
 9. Conditions on aggregated values ("customers who spent more than 150", "categories with over 60 films") go in "having", referencing the aggregate's alias.
 10. Give every aggregate and every column from another table a clear snake_case alias. "orderBy.field" must be an alias or selected column name (in aggregated queries, only those).

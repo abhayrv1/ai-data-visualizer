@@ -1,3 +1,4 @@
+import { addDateRanges } from "./date-ranges";
 import type { RunQuery } from "./readOnly";
 import type {
   ColumnCategory,
@@ -268,5 +269,7 @@ export async function introspectSchema(
   schemaName = "public"
 ): Promise<DatabaseSchema> {
   const raw = await readCatalog(query, schemaName);
-  return buildSchema(raw, schemaName);
+  const schema = buildSchema(raw, schemaName);
+  await addDateRanges(query, schema);
+  return schema;
 }

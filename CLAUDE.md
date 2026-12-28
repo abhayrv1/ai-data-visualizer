@@ -171,6 +171,11 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - Fixed: introspection dropped a table when one column was unreadable (now `has_any_column_privilege`).
   - To check: behind Vercel + Render, `TRUST_PROXY=1` probably makes `req.ip` Vercel's address, so all visitors share the per-IP limits.
 
+- [x] **The AI knows which dates the data covers** (user's question "why and which category grows most in recent years": the agent guessed 2005/2006 and 2020/2021, found nothing and said there was no earlier data):
+  - `database/date-ranges.ts` `addDateRanges`: min/max of date columns during introspection (tables ≤ 2M rows, max 40, 2 at a time, 6 s limit, failures ignored; ~0.2 s on Pagila) → `ColumnInfo.range` → prompt text "data from 2022-01-23 to 2026-07-28". "Recent" counts back from the END of the data, using full years only.
+  - `missingPeriodIssue`: "last 2 years" / "this month" without a date filter → one retry (before, "revenue in the last 2 years" silently returned all-time revenue).
+  - Tests: server 383.
+
 **Current phase:** live. Next ideas: database overview (the user's goal: people learn everything about their database), follow-up questions, CSV upload, an evaluation set for the agent. Python/forecasting deliberately skipped to keep the project simple.
 
 ## Rules for Claude (important)

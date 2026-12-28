@@ -60,7 +60,8 @@ export const ROUTING_CASES: RoutingCase[] = [
     "Give me a report about our customers",
     "Explain what happened to revenue after July 2022",
     "Analyze the performance of our film categories",
-    "Is our business getting better or worse, and what is behind it?"
+    "Is our business getting better or worse, and what is behind it?",
+    "why and which category grows most in recent years" // asked by a real user
   ].map(c("pagila", "analysis")),
   ...[
     "Why are so many orders cancelled?",

@@ -22,6 +22,8 @@ export interface ColumnInfo {
   isPrimaryKey: boolean;
   /** Allowed values when the column is an enum (e.g. film.rating). Lets the LLM filter correctly. */
   enumValues?: string[];
+  /** First and last date in a date column ("2022-01-23"), so nobody has to guess the years. */
+  range?: { from: string; to: string };
   description: string | null;
 }
 

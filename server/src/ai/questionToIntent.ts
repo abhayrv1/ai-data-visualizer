@@ -106,7 +106,7 @@ export async function questionToIntent(
       throw error;
     }
 
-    const missingYear = result.ok && attempt < MAX_ATTEMPTS ? missingYearIssue(question, result.intent) : undefined;
+    const missingYear = result.ok && attempt < MAX_ATTEMPTS ? missingYearIssue(question, result.intent) ?? missingPeriodIssue(question, result.intent) : undefined;
     if (result.ok && missingYear) {
       fallback = { intent: result.intent, model };
       result = { ok: false, stage: "schema", issues: [missingYear] };
@@ -141,6 +141,21 @@ export function missingYearIssue(question: string, intent: QueryIntent): IntentI
   return {
     path: ["intent", "filters"],
     message: `The question names ${years.join(" and ")}, but the intent has no filter for it. Add the date filters (gte start, lt day after the end) and keep everything else.`
+  };
+}
+
+/** "last 2 years", "this month", "recent years", but not "last 5 orders". */
+const RELATIVE_PERIOD = /\b(?:last|past|recent|this|current)\s+(?:\w+\s+){0,2}?(?:day|week|month|quarter|year)s?\b/i;
+
+/** The same for a relative period: "revenue in the last 2 years" without any date in the intent. */
+export function missingPeriodIssue(question: string, intent: QueryIntent): IntentIssue | undefined {
+  const phrase = question.match(RELATIVE_PERIOD)?.[0];
+  if (!phrase || intent.comparePeriods || intent.growth) return undefined;
+  const filters = [...intent.filters, ...intent.related.flatMap((r) => r.filters)];
+  if (filters.some((f) => "value" in f && typeof f.value === "string" && /^\d{4}-\d{2}/.test(f.value))) return undefined;
+  return {
+    path: ["intent", "filters"],
+    message: `The question asks about "${phrase}", but the intent has no date filter. Add gte start and lt end, counting back from the end of the data in that date column, and keep everything else.`
   };
 }
 

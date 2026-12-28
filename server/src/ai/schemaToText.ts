@@ -61,6 +61,7 @@ function columnToText(col: ColumnInfo): string {
   } else {
     parts.push(`${col.name}: ${col.category}`);
   }
+  if (col.range) parts.push(`data from ${col.range.from} to ${col.range.to}`);
   if (col.isPrimaryKey) parts.push("primary key");
   if (col.enumValues) parts.push(`one of: ${col.enumValues.join(" | ")}`);
   if (col.description) parts.push(col.description);
