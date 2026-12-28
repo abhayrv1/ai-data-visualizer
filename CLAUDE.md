@@ -157,7 +157,16 @@ This is a **resume project**. The key differentiator is the custom JSON → SQL 
   - `npm run eval:routing` (`eval/routing.ts` → `ROUTING.md`): 30 held-out questions (18 single incl. near misses, 12 analysis), decision only: 30/30. `eval/run.ts` now runs with routing on, like the app. Run 7 = **103/109 (94.5%)**, 0 of 109 sent to the agent by mistake. Tests: server 372, client 61.
   - Gemini free tier = 15 requests per minute per project per model; an analysis is 5–10 calls, so don't run a benchmark and the app at the same time.
 
-**Current phase:** AI data analyst: agent and routing done. Next ideas: deploy (docs/DEPLOY.md, postponed by the user), follow-up questions, CSV upload, an evaluation set for the agent. Python/forecasting deliberately skipped to keep the project simple.
+- [x] **Answers in words** (user's request):
+  - Single chart: `POST /api/query` returns an `answerId`; the client then calls `GET /api/query/answer/:id` (`services/answerService.ts`: written on demand, once, kept 10 min in memory, max 200). The chart never waits; if the AI fails, only the text is missing. Costs one extra AI call per question. Numbers checked → one rewrite → wrong sentences dropped; empty result needs no AI.
+  - Analysis: `report.explanations[]` (one per chart) comes from the same `explain` call, no extra AI call. `facts.ts` gives the largest group's share so "most" isn't a guess.
+  - UI: no step names in the answer (user's wish); the query list folds into "How this was found". `ResultCard` shows the text under the chart (`useAnswerText` or `explanation`).
+  - PDF: explanation under each chart; in an analysis short sections share a page and all SQL is on the last pages ("How the numbers were calculated").
+  - Tests: server 377, client 62.
+
+**Goal stated by the user (2026-12-28):** people should be able to learn everything about their database with this app. Known gap: questions about the database itself ("which tables do I have?") are refused.
+
+**Current phase:** AI data analyst: agent, routing and answers in words done. Next ideas: deploy (docs/DEPLOY.md, postponed by the user), follow-up questions, CSV upload, an evaluation set for the agent. Python/forecasting deliberately skipped to keep the project simple.
 
 ## Rules for Claude (important)
 1. **Do not edit, create, or delete files unless I explicitly ask.** Default to explaining, reviewing, and guiding.

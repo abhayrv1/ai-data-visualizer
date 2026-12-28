@@ -40,7 +40,7 @@ flowchart LR
 
 Deeper questions go to an agent, built as a [LangGraph](https://github.com/langchain-ai/langgraphjs) graph:
 
-![An analysis: the answer, findings linked to their steps, and the chart behind each step](docs/images/analysis.png)
+![An analysis: the answer with its findings, then the charts](docs/images/analysis.png)
 
 ```mermaid
 flowchart LR
@@ -111,10 +111,11 @@ The questions cover two databases (Pagila, a film-rental store, and a generated 
 - Automatic joins, date buckets (day to year), filters, `HAVING`, top-N, fan-out warnings
 - **Calculated values** (quantity × price, ratios, percent of total, days between dates), **"never" questions**, and **period comparisons** (2025 vs 2024, month over month, same quarter last year) with change and change in %
 - **Automatic routing**: the AI decides whether one query is enough or the agent is needed
-- **Analyst agent** for "why" questions: plans its own queries, reacts to the results, and explains the findings with a chart behind every number
+- **Analyst agent** for "why" questions: plans its own queries, reacts to the results, and explains the findings and every chart
+- **An answer in plain English** under every chart. It arrives a moment after the chart, and its numbers are checked like the agent's
 - **Clarifying questions** for ambiguous asks ("most valuable customers": by money or by rentals?), shown as one-click options
 - Auto-selected charts (line, bar, donut, scatter, big number, table) with manual override, data table and SQL view
-- **PDF export** with a vector chart, full data table and SQL, built in the browser
+- **PDF export** with the answer, vector charts, data tables and SQL, built in the browser. An analysis becomes one report: findings, explained charts, and the SQL at the end
 - History per database, suggested questions generated from the schema, light and dark themes, mobile layout
 
 <p>
@@ -130,7 +131,7 @@ The questions cover two databases (Pagila, a film-rental store, and a generated 
 
 - **Client:** React 19, Vite, TypeScript, Recharts, jsPDF + svg2pdf.js, axios
 - **Server:** Node, Express 5, TypeScript, `pg`, Zod 4, LangGraph.js, `@google/genai` (Gemini with a model fallback chain)
-- **Tests:** Vitest. The server suite runs 372 tests, including integration tests on a live Postgres; the client suite runs 61.
+- **Tests:** Vitest. The server suite runs 377 tests, including integration tests on a live Postgres; the client suite runs 62.
 
 ## Run it locally
 
